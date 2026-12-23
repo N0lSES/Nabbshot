@@ -5,7 +5,6 @@ namespace nabbshot::web
 void open (Host, const std::wstring&) {}
 void send (const json&) {}
 bool isOpen () { return false; }
-std::string folder (const fs::path&) { return ""; }
 HWND window () { return nullptr; }
 void hide (bool) {}
 void close () {}
@@ -78,6 +77,7 @@ static HRESULT ready (HRESULT hr, ICoreWebView2Controller* c)
 	view->add_NewWindowRequested (Callback<ICoreWebView2NewWindowRequestedEventHandler> ([] (ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* a) -> HRESULT { return a->put_Handled (TRUE); }).Get (), nullptr);
 	view->add_ProcessFailed (Callback<ICoreWebView2ProcessFailedEventHandler> ([] (ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs*) -> HRESULT { if (win) PostMessageW (win, WM_APP + 1, 0, 0); return S_OK; }).Get (), nullptr);
 	if (shotsDone) view->add_NavigationCompleted (Callback<ICoreWebView2NavigationCompletedEventHandler> ([] (ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* a) -> HRESULT { BOOL ok = FALSE; a->get_IsSuccess (&ok); if (ok) nextShot (); else fail (L"The pages didn't load.", E_FAIL); return S_OK; }).Get (), nullptr);
+	ComPtr<ICoreWebView2_3> three; if (SUCCEEDED (view.As (&three))) for (const auto& [name, at] : host.folders) { std::error_code no; fs::create_directories (at, no); three->SetVirtualHostNameToFolderMapping (name.c_str (), at.c_str (), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS); } // (only counts for pages opened after it)
 	fit (); view->Navigate (HOME); return S_OK;
 }
 static LRESULT CALLBACK proc (HWND h, UINT m, WPARAM w, LPARAM l)
@@ -123,11 +123,6 @@ void open (Host o, const std::wstring& p)
 }
 void send (const json& j) { if (view) view->PostWebMessageAsJson (wide (j.dump (-1, ' ', false, json::error_handler_t::replace)).c_str ()); }
 bool isOpen () { return win != nullptr; }
-std::string folder (const fs::path& p)
-{
-	static int n = 0; static std::wstring had; ComPtr<ICoreWebView2_3> v; if (!view || FAILED (view.As (&v))) return ""; if (!had.empty ()) v->ClearVirtualHostNameToFolderMapping (had.c_str ());
-	had = L"clip" + std::to_wstring (++n % 8) + L".nabbit"; v->SetVirtualHostNameToFolderMapping (had.c_str (), p.c_str (), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS); return "https://" + utf8 (had) + "/";
-}
 HWND window () { return win; }
 void hide (bool h) { if (win) ShowWindow (win, h ? SW_HIDE : SW_SHOW); }
 void close () { if (win) DestroyWindow (win); }

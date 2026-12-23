@@ -70,7 +70,7 @@ public:
 	}
 	void pages (const wchar_t* p)
 	{
-		web::Host h; h.cache = cache; h.heard = [this] (const json& j) { heard (j); };
+		web::Host h; h.cache = cache; h.folders = {{L"recordings.nabbit", store.drafts}, {L"videos.nabbit", videos}}; h.heard = [this] (const json& j) { heard (j); };
 		h.picture = [this] (const std::string& id, std::wstring& type) { const Entry* e = store.find (id); if (!e) return std::vector<uint8_t> (); if (e->clip ()) { type = L"image/jpeg"; return readFile (thumbs () / (wide (id) + L".jpg")); } const auto x = store.at (*e).extension ().wstring (); type = x == L".webp" ? L"image/webp" : x == L".png" ? L"image/png" : L"image/jpeg"; return readFile (store.at (*e)); };
 		web::open (h, p);
 	}
@@ -201,11 +201,16 @@ private:
 	}
 	fs::path thumbs () const { return cache / L"Looks"; }
 	void thumb (const std::string& id, const Image& i) const { if (!i) return; std::error_code no; fs::create_directories (thumbs (), no); const int w = std::min (i.w, 960); writeFile (thumbs () / (wide (id) + L".jpg"), encode (w == i.w ? i : resized (i, w, std::max (1, i.h * w / i.w)), Kind::jpg)); }
+	std::string address (const fs::path& p) const // for the page
+	{
+		std::string a = draftsHold (p) ? "https://recordings.nabbit" : "https://videos.nabbit"; for (const auto& x : p.lexically_relative (draftsHold (p) ? store.drafts : videos)) a += "/" + escaped (utf8 (x.wstring ())); return a;
+	}
+	bool draftsHold (const fs::path& p) const { return p.wstring ().rfind (store.drafts.wstring () + L"\\", 0) == 0; }
 	std::string opened; // the recording on the trim page
 	void showClip ()
 	{
-		const Entry* e = store.find (opened); if (!e || !e->clip () || !web::isOpen ()) return; const fs::path f = store.at (*e), d = f.parent_path (); std::error_code no; const bool draft = store.isDraft (*e), gif = e->kind == "GIF"; const std::string base = web::folder (d);
-		const auto url = [&] (const fs::path& p) { return fs::exists (p, no) && fs::file_size (p, no) > 44 ? json (base + escaped (utf8 (p.filename ().wstring ()))) : json (); };
+		const Entry* e = store.find (opened); if (!e || !e->clip () || !web::isOpen ()) return; const fs::path f = store.at (*e), d = f.parent_path (); std::error_code no; const bool draft = store.isDraft (*e), gif = e->kind == "GIF";
+		const auto url = [&] (const fs::path& p) { return fs::exists (p, no) && fs::file_size (p, no) > 44 ? json (address (p)) : json (); };
 		web::send ({{"t", "clip"}, {"id", e->id}, {"url", url (f)}, {"pc", draft ? url (d / L"pc.wav") : json ()}, {"mic", draft ? url (d / L"mic.wav") : json ()}, {"draft", draft}, {"gif", gif}, {"length", e->length}, {"w", e->w}, {"h", e->h}, {"size", (int64_t)fs::file_size (f, no)}, {"title", e->title}, {"app", e->app}, {"at", e->at}, {"fit", store.set.fit}, {"asGif", store.set.gif}});
 	}
 	// Making the finished one, somewhere else, while the page shows how far it is
