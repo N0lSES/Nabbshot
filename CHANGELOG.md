@@ -1,5 +1,8 @@
 # Changelog
 
+## Next
+- Recording has no shortcut until you give it one: Ctrl + Shift + R is also a browser's. If you have it already, it stays.
+
 ## 0.4.0
 
 - Send to a friend: pick who in Nabbit, and it lands in your chat with them. In Your shots, after a recording, and as a step for your own buttons. Recordings are made to fit in the 10 MB a friend can get. (Needs the newest Nabbit.)

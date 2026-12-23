@@ -28,9 +28,8 @@ To update, quit it (right-click it by the clock) and put the new one in its plac
 | Alt + Print Screen | The window you're in |
 | Shift + Print Screen | The whole screen |
 | Ctrl + Print Screen | The same area as last time |
-| Ctrl + Shift + R | Record: starts and stops it (browsers use these keys too, so change them if you miss that) |
 
-All of these can be changed in Settings, along with a scrolling capture, taking a colour, a timer, pinning the last shot, opening your shots, and up to six buttons of your own that do several steps with one press.
+All of these can be changed in Settings, along with recording, a scrolling capture, taking a colour, a timer, pinning the last shot, opening your shots, and up to six buttons of your own that do several steps with one press.
 
 While choosing: **C** copies the colour under the pointer, the **wheel** picks a part of a window, and the **arrow keys** move by one pixel.
 
@@ -40,7 +39,7 @@ While drawing: **V** move, **P** pen, **L** line, **A** arrow, **R** box, **O** 
 
 **Scroll**, in the bar at the top, joins a page that's longer than the screen: scroll it yourself, or let Nabbshot do it.
 
-**Record** makes a video or GIF of an area, a window or the screen, with PC sound and your microphone. Ctrl + Shift + R starts and stops it, rings show where you click, and shortcuts you press can be shown (never what you type). Afterwards you trim it, choose how big it may be, and copy or save it. Recordings go in `Videos\Nabbit\Nabbshots`, and the untrimmed one is kept for a day.
+**Record** makes a video or GIF of an area, a window or the screen, with PC sound and your microphone. Give it a shortcut in Settings to start and stop it with the keys. Rings show where you click, and shortcuts you press can be shown (never what you type). Afterwards you trim it, choose how big it may be, and copy or save it. Recordings go in `Videos\Nabbit\Nabbshots`, and the untrimmed one is kept for a day.
 
 ![Trimming a recording](assets/recording.png)
 

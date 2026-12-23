@@ -27,7 +27,7 @@ bool goodStep (const std::string&);
 
 struct Settings
 {
-	Keys keys[KEYS] = {{VK_SNAPSHOT, 0}, {VK_SNAPSHOT, MOD_ALT}, {VK_SNAPSHOT, MOD_SHIFT}, {VK_SNAPSHOT, MOD_CONTROL}, {}, {}, {}, {}, {}, {}, {'R', MOD_CONTROL | MOD_SHIFT}};
+	Keys keys[KEYS] = {{VK_SNAPSHOT, 0}, {VK_SNAPSHOT, MOD_ALT}, {VK_SNAPSHOT, MOD_SHIFT}, {VK_SNAPSHOT, MOD_CONTROL}, {}, {}, {}, {}, {}, {}, {}};
 	bool copy = true, keepCopies = false, preview = true, sound = false, magnifier = true, pointer = false, hdr = true, startup = true, welcomed = false, words = true;
 	Kind kind = Kind::webp; std::wstring folder, name = L"{app} {date} {time}";
 	int colour = 0xFF2A1F, size = 1; std::vector<uint32_t> own; Box last; Backdrop drop; std::vector<Backdrop> looks; std::vector<uint32_t> taken; int format = 0; bool translate = false; std::string language = "en"; std::vector<Steps> buttons; std::vector<std::string> groups; Recording record; int fit = 10; bool gif = false;
