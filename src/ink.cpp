@@ -21,7 +21,7 @@ D2D1_RECT_F Shape::bounds () const
 
 static Com<ID2D1StrokeStyle> ends (bool round)
 {
-	static Com<ID2D1StrokeStyle> s[2]; auto& r = s[round];
+	static auto* const s = new Com<ID2D1StrokeStyle>[2]; auto& r = s[round]; // (never let go, like Ui)
 	if (!r) { D2D1_STROKE_STYLE_PROPERTIES p {}; p.startCap = p.endCap = p.dashCap = round ? D2D1_CAP_STYLE_ROUND : D2D1_CAP_STYLE_FLAT; p.lineJoin = D2D1_LINE_JOIN_ROUND; p.miterLimit = 10; Ui::get ().d2d->CreateStrokeStyle (&p, nullptr, 0, r.put ()); }
 	return r;
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Colours and thickness stand beside your box instead of under the tools. What a tool does with Shift is in its tip.
+
 ## 0.1.1
 
 - A new icon: Nabbit in a selection box.

@@ -59,7 +59,7 @@ private:
 	void finish (Then);
 	void paintPick (Canvas&); void paintEdit (Canvas&); void toolbar (Canvas&); void magnifier (Canvas&);
 	bool button (Canvas&, D2D1_RECT_F, const wchar_t* icon, bool on, bool live, std::function<void ()>, std::wstring tip);
-	std::wstring tip; D2D1_RECT_F tipAt {};
+	std::wstring tip; D2D1_RECT_F tipAt {}; int tipSide = 0;
 };
 std::wstring hexOf (uint32_t);
 } // namespace nabbshot
