@@ -103,6 +103,42 @@ std::vector<Box> privateParts (const std::vector<Word>& v)
 	}
 	return o;
 }
+std::vector<Box> hiding (const std::vector<Word>& w)
+{
+	std::vector<Box> parts; for (const Box& b : privateParts (w)) { if (!parts.empty ()) { Box& p = parts.back (); if (b.cut ({b.x, p.y, b.w, p.h}).h * 2 > b.h && b.x - p.right () < std::max (p.h, b.h) * 3 / 2 && b.x >= p.x) { const int t = std::min (p.y, b.y), e = std::max (p.bottom (), b.bottom ()); p.w = std::max (p.right (), b.right ()) - p.x; p.y = t; p.h = e - t; continue; } } parts.push_back (b); } // (words side by side go as one)
+	return parts;
+}
+std::vector<Block> blocksOf (const std::vector<Word>& w, size_t from, size_t to)
+{
+	std::vector<Block> v; std::vector<Box> lastRow; int row = -1; const auto join = [] (Box a, const Box& b) { const int r = std::max (a.right (), b.right ()), e = std::max (a.bottom (), b.bottom ()); a.x = std::min (a.x, b.x); a.y = std::min (a.y, b.y); a.w = r - a.x; a.h = e - a.y; return a; };
+	std::vector<Block> parts; for (size_t i = from; i <= to && i < w.size (); i++) // what stands together on each row
+	{
+		if (w[i].line == row && !parts.empty () && w[i].box.x - parts.back ().box.right () < std::max (8, w[i].box.h) * 2) { parts.back ().text += (w[i].text.empty () || w[i].text[0] >= 0x2E80 ? L"" : L" ") + w[i].text; parts.back ().box = join (parts.back ().box, w[i].box); }
+		else parts.push_back ({w[i].text, w[i].box, 1}); row = w[i].line;
+	}
+	for (const auto& p : parts) // and rows that read on from the one above
+	{
+		bool on = false; for (size_t i = v.size (); i-- > 0 && !on;)
+		{
+			Box& l = lastRow[i]; const int h = std::max (l.h, p.box.h); if (std::abs (l.x - p.box.x) < h && p.box.y - l.bottom () < h && p.box.y > l.y + l.h / 2 && l.h * 3 < p.box.h * 4 + 6 && p.box.h * 3 < l.h * 4 + 6 && l.w * 10 >= v[i].box.w * 7 && l.w > l.h * 9 && v[i].text.size () + p.text.size () < 400 && !wcschr (L".!?:", v[i].text.back ()))
+			{ v[i].text += (p.text[0] >= 0x2E80 ? L"" : L" ") + p.text; v[i].box = join (v[i].box, p.box); v[i].lines++; l = p.box; on = true; }
+		}
+		if (!on) { v.push_back (p); lastRow.push_back (p.box); }
+	}
+	return v;
+}
+std::wstring wrapped (const std::wstring& t, float width, const std::function<float (const std::wstring&)>& measure)
+{
+	std::wstring all, line; for (size_t i = 0; i < t.size ();)
+	{
+		size_t e = i; while (e < t.size () && t[e] != L' ' && t[e] < 0x2E80) e++;
+		if (e == i) e++; const std::wstring word = t.substr (i, e - i); i = e;
+		if (word == L" " && line.empty ()) continue;
+		if (!line.empty () && word != L" " && measure (line + word) > width) { while (!line.empty () && line.back () == L' ') line.pop_back (); all += line + L"\n"; line.clear (); }
+		line += word;
+	}
+	return all + line;
+}
 bool isLink (const std::wstring& t) { if (t.size () > 2000) return false; for (const wchar_t c : t) if (c <= 32) return false; std::wstring s = t.substr (0, 8); for (auto& c : s) c = (wchar_t)towlower (c); return (s.rfind (L"http://", 0) == 0 && t.size () > 7) || (s.rfind (L"https://", 0) == 0 && t.size () > 8); }
 
 struct Reader::Inside { std::mutex lock; std::condition_variable wake; std::deque<Job> now, later; bool stop = false; std::thread worker; };

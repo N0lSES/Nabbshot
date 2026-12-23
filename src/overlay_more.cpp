@@ -1,5 +1,6 @@
 // The capture screen's other two steps: picking words out of the picture, and setting the shot on a backdrop.
 #include "overlay.h"
+#include "net.h"
 #include <commdlg.h>
 #include <cwctype>
 
@@ -33,7 +34,7 @@ void Overlay::heard (int why, Reading r)
 	else if (why == toHide)
 	{
 		if (!r.able) { say (unable); return; }
-		std::vector<Box> parts; for (const Box& b : privateParts (r.words)) { if (!parts.empty ()) { Box& p = parts.back (); if (b.cut ({b.x, p.y, b.w, p.h}).h * 2 > b.h && b.x - p.right () < std::max (p.h, b.h) * 3 / 2 && b.x >= p.x) { const int t = std::min (p.y, b.y), e = std::max (p.bottom (), b.bottom ()); p.w = std::max (p.right (), b.right ()) - p.x; p.y = t; p.h = e - t; continue; } } parts.push_back (b); } // (words side by side go as one)
+		const std::vector<Box> parts = hiding (r.words);
 		if (parts.empty ()) { say (L"Nothing private found. Have a look yourself, too"); return; }
 		remember (); for (const Box& b : parts) { Shape n; n.t = Tool::pix; n.k = s / std::min (k, 1.f); const float g = 3 * n.k; n.pts = {{(float)b.x - g, (float)b.y - g}, {(float)b.right () + g, (float)b.bottom () + g}}; list.push_back (n); }
 		say ((parts.size () == 1 ? std::wstring (L"1 thing hidden") : std::to_wstring (parts.size ()) + L" things hidden") + L". Check that nothing was missed");
@@ -52,6 +53,41 @@ void Overlay::copyWords ()
 	for (auto& c : t) if (c == L'\r' || c == L'\n' || c == L'\t') c = L' ';
 	if (t.size () > 48) { t.resize (47); t += L'\u2026'; } say (L"Copied: " + t);
 }
+void Overlay::translate () // what's chosen, or all of it
+{
+	if (look.language.empty ()) { say (L"It's off: turn on translating in Settings. Only the words would go online"); return; }
+	if (got.words.empty () || waiting) return;
+	const size_t a = wordA < 0 ? 0 : (size_t)std::min (wordA, wordB), b = wordA < 0 ? got.words.size () - 1 : (size_t)std::max (wordA, wordB); blocks = blocksOf (got.words, a, b);
+	size_t n = 0; std::vector<std::wstring> t; for (const auto& x : blocks) { t.push_back (x.text); n += x.text.size (); }
+	if (n > 3000) { say (L"That's a lot at once: drag over a part of it"); return; }
+	const int mine = ++serial; waiting = true; redraw ();
+	if (hwnd) nabbshot::translate (std::move (t), look.language, [h = hwnd, mine] (std::vector<std::wstring> r, std::wstring problem) { auto* p = new std::pair<std::vector<std::wstring>, std::wstring> (std::move (r), std::move (problem)); if (!PostMessageW (h, WM_APP + 21, (WPARAM)mine, (LPARAM)p)) delete p; });
+}
+void Overlay::translated (std::vector<std::wstring> t, std::wstring problem)
+{
+	waiting = false; const Image& i = *shot.desk.image; bool any = false; const Canvas ruler (nullptr);
+	for (size_t n = 0; n < t.size () && n < blocks.size (); n++)
+	{
+		if (t[n].empty () || t[n] == blocks[n].text) continue;
+		const Box in = blocks[n].box, box = Box {in.x - 2, in.y - 2, in.w + 4, in.h + 4}.cut ({0, 0, i.w, i.h}); if (box.w < 4 || box.h < 4) continue;
+		const auto apart = [] (uint32_t a, uint32_t b) { return std::abs ((int)((a >> 16) & 255) - (int)((b >> 16) & 255)) + std::abs ((int)((a >> 8) & 255) - (int)((b >> 8) & 255)) + std::abs ((int)(a & 255) - (int)(b & 255)); };
+		std::vector<uint32_t> edge; for (int x = box.x; x < box.right (); x++) { edge.push_back (i.at (x, box.y)); edge.push_back (i.at (x, box.bottom () - 1)); } for (int y = box.y; y < box.bottom (); y++) { edge.push_back (i.at (box.x, y)); edge.push_back (i.at (box.right () - 1, y)); }
+		std::nth_element (edge.begin (), edge.begin () + (ptrdiff_t)edge.size () / 2, edge.end ()); const uint32_t back_ = edge[edge.size () / 2] & 0xFFFFFF; // what's behind the words, and the colour furthest from it: theirs
+		uint32_t front = back_; int most = -1; for (int y = in.y; y < in.bottom (); y++) for (int x = in.x; x < in.right (); x++) if (x >= 0 && y >= 0 && x < i.w && y < i.h) if (const int d = apart (i.at (x, y), back_); d > most) { most = d; front = i.at (x, y) & 0xFFFFFF; }
+		if (!any) remember (); any = true;
+		Shape w; w.t = Tool::said; w.k = s / std::min (k, 1.f); w.c = front; w.n = (int)back_; const float one = (float)in.h / (float)std::max (1, blocks[n].lines), least = std::min (one, 8 * w.k); float size = blocks[n].lines > 1 ? one * 0.72f : one * 0.95f; Box o = box;
+		const auto empty = [&] (int x) { for (int y = box.y; y < box.bottom (); y++) if (apart (i.at (x, y), back_) > 24) return false; return true; }; const int most_ = std::min (sel.right (), box.right () + std::max (box.w, box.h * 4)); int right = box.right (); while (right < most_ && empty (right)) right++; // longer words can go on into empty space
+		if (right < most_) right -= (int)(one / 2); o.w = std::max (box.w, right - box.x);
+		for (;; size *= 0.94f)
+		{
+			w.text = wrapped (t[n], (float)o.w - 2, [&] (const std::wstring& x) { return ruler.width (x, size); }); const auto rows = 1 + std::count (w.text.begin (), w.text.end (), L'\n'); const float high = (float)rows * size * 1.25f;
+			if (high <= std::max ((float)o.h, size * 1.25f) + 1 || size <= least) { o.h = std::max (o.h, (int)std::ceil (high)); break; }
+		}
+		{ float need = 0; for (size_t a = 0; a <= w.text.size ();) { const size_t e = std::min (w.text.find (L'\n', a), w.text.size ()); need = std::max (need, ruler.width (w.text.substr (a, e - a), size)); a = e + 1; } o.w = std::max (box.w, std::min (o.w, (int)std::ceil (need) + 4)); }
+		w.zoom = size; w.pts = {{(float)o.x, (float)o.y}, {(float)o.right (), (float)o.bottom ()}}; list.push_back (std::move (w));
+	}
+	if (any) { words = false; wordA = wordB = -1; } say (!problem.empty () ? problem : any ? L"Translated. Ctrl+Z brings back what it said" : L"There's nothing here to translate"); redraw ();
+}
 void Overlay::paintWords (Canvas& c)
 {
 	const auto r = onScreen (sel); c.fill (r, 0x060809, 0.25f); const int a = std::min (wordA, wordB), b = std::max (wordA, wordB);
@@ -64,9 +100,9 @@ void Overlay::paintWords (Canvas& c)
 }
 void Overlay::wordBar (Canvas& c)
 {
-	const Box m = screenBox (); const std::wstring hint = waiting ? L"Reading\u2026" : got.words.empty () ? L"No words here" : L"Drag over the words you want"; const float h = std::round (46 * s), hw = std::round (c.width (hint, 12 * s) + 32 * s), b = std::round (104 * s); const auto all = barPlace (m, onScreen (sel), hw + b * 3, h, s);
+	const Box m = screenBox (); const std::wstring hint = waiting ? got.words.empty () ? L"Reading\u2026" : L"Translating\u2026" : got.words.empty () ? L"No words here" : L"Drag over the words you want"; const float h = std::round (46 * s), hw = std::round (c.width (hint, 12 * s) + 32 * s), b = std::round (104 * s); const auto all = barPlace (m, onScreen (sel), hw + b * 4, h, s);
 	c.fill (all, colour::bg); hit (all, nullptr); c.text (hint, rect (all.left, all.top, hw, h), 12 * s, colour::muted, false, Side::middle);
-	struct Do { const wchar_t *name, *tip; bool on, red; std::function<void ()> go; }; const Do acts[] = {{L"One line", L"Without line breaks", oneLine, false, [this] { oneLine = !oneLine; redraw (); }}, {L"Done", L"Back to drawing (Esc)", false, false, [this] { setWords (false); }}, {wordA < 0 ? L"COPY ALL" : L"COPY", L"Copy (Enter)", false, true, [this] { copyWords (); }}};
+	struct Do { const wchar_t *name, *tip; bool on, red; std::function<void ()> go; }; const Do acts[] = {{L"One line", L"Without line breaks", oneLine, false, [this] { oneLine = !oneLine; redraw (); }}, {L"Translate", look.language.empty () ? L"Turn it on in Settings: the words go online for this one" : L"Puts the words in your language on the shot", false, false, [this] { translate (); }}, {L"Done", L"Back to drawing (Esc)", false, false, [this] { setWords (false); }}, {wordA < 0 ? L"COPY ALL" : L"COPY", L"Copy (Enter)", false, true, [this] { copyWords (); }}};
 	float x = all.left + hw; for (const auto& a : acts) { const auto q = rect (x, all.top, b, h); if (a.red) c.fill (q, over (q) ? 0xFF5046 : colour::red); else if (a.on) c.fill (q, colour::text); else if (over (q)) c.fill (q, 0x2A2A28); c.text (a.name, q, 12 * s, a.red || a.on ? colour::bg : colour::text, true, Side::middle); c.fill (rect (x, all.top, 1, h), colour::line); hit (q, a.go); if (over (q)) { tip = a.tip; tipAt = q; } x += b; }
 	c.frame (all, colour::strong);
 }

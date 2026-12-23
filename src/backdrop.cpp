@@ -52,6 +52,11 @@ static float corner (float x, float y, const Box& b, float r) // how much of a p
 	return std::clamp (r - std::hypot (std::max (dx, 0.f), std::max (dy, 0.f)) - std::min (std::max (dx, dy), 0.f) + 0.5f, 0.f, 1.f);
 }
 static uint32_t over (uint32_t a, uint32_t b, float t) { uint32_t o = 0xFF000000u; for (int c = 0; c < 24; c += 8) o |= (uint32_t)std::lround ((float)((a >> c) & 255) * (1 - t) + (float)((b >> c) & 255) * t) << c; return o; }
+Image sideBySide (const Image& a, const Image& b)
+{
+	const bool over = std::max (a.w, b.w) > std::max (a.h, b.h) * 2; const int gap = 16; Image o (over ? std::max (a.w, b.w) : a.w + gap + b.w, over ? a.h + gap + b.h : std::max (a.h, b.h), 0xFF0C0C0C); // (wide ones go under each other)
+	const auto put = [&] (const Image& i, int x, int y) { for (int r = 0; r < i.h; r++) std::copy_n (&i.px[(size_t)r * i.w], i.w, &o.px[(size_t)(y + r) * o.w + x]); }; put (a, 0, 0); put (b, over ? 0 : a.w + gap, over ? a.h + gap : 0); return o;
+}
 Image onBackdrop (const Image& shot, const Backdrop& b, const Beside& x, float k)
 {
 	if (!shot) return {};

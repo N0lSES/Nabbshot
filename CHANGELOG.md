@@ -1,5 +1,13 @@
 # Changelog
 
+## Next
+- Scrolling capture: choose what scrolls, then scroll it yourself or let Nabbshot do it. Menus and bars that stay put are only in it once, and it opens for drawing when you're done.
+- Take colours from the screen, as HEX, RGB or HSL. Hold Shift to take several. The last 12 stay, with shades of the newest.
+- Collections and favourites in Your shots. Choose several with Ctrl or Shift, and drag them onto a collection.
+- Compare two shots with a slider, a fade or only what changed, or copy both side by side.
+- Your own buttons: one press takes a shot and does up to ten things with it, like hiding private details, adding your backdrop and copying it.
+- Translate the words in a shot, on the shot itself. Off until you turn it on in Settings, as it's the one thing that goes online: only the words are sent, never the picture.
+
 ## 0.2.0
 
 - Two rows of tools, in groups.

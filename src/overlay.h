@@ -13,14 +13,17 @@ struct Shot
 	Desk desk; Box area; std::vector<Shape> ink; // enough to open it again
 	std::wstring title, app, kind; std::string id; // id: the saved shot this is, when it's being changed
 };
-struct Look { Tool tool = Tool::move; uint32_t c = colour::red; int size = 1; bool magnifier = true; std::vector<uint32_t> own; bool alts[3] {}; float zoom = 2; Backdrop drop; std::vector<Backdrop> looks; }; // remembered from shot to shot
+enum class For { shot, text, scroll, colour, part }; // what the area's being chosen for. scroll and part: only where it is
+std::wstring colourText (uint32_t, int format); // 0: #RRGGBB, 1: rgb (), 2: hsl ()
+struct Look { Tool tool = Tool::move; uint32_t c = colour::red; int size = 1; bool magnifier = true; std::vector<uint32_t> own; bool alts[3] {}; float zoom = 2; Backdrop drop; std::vector<Backdrop> looks; std::vector<uint32_t> taken; int format = 0; std::string language; }; // remembered from shot to shot
 
 class Overlay : public Surface
 {
 public:
-	struct Out { std::function<void (Shot, Image, Then)> done; std::function<void ()> timer, closed; std::function<void (std::wstring)> copyText, openLink, words; std::function<Picture (const std::string& notThis)> earlier; }; // words: what the text shortcut read. earlier: the shot before
+	struct Out { std::function<void (Shot, Image, Then)> done; std::function<void ()> timer, closed; std::function<void (std::wstring)> copyText, openLink, words, colour; std::function<void (Shot)> part; std::function<Picture (const std::string& notThis)> earlier; }; // words: what the text shortcut read. earlier: the shot before
 	Overlay (Look&, Out);
-	bool choose (Desk, Box last, bool text = false); // a new shot, or only the words in it
+	bool choose (Desk, Box last, For = For::shot, std::wstring hint = {});
+	void want (For f) { purpose = f; quick = f == For::text; }
 	bool change (Shot); // one that's been taken: still on its screen, or on its own if only the picture is left
 	void setUp (Desk, Box last, float scale); // (with no window, for tests)
 	void setUp (Shot, Box view, float scale);
@@ -34,6 +37,8 @@ public:
 	const Box& area () const { return sel; }
 	const std::vector<Shape>& ink () const { return list; }
 	void heard (int why, Reading); // what the reader found
+	void translate (); // the words chosen, or all of them
+	void translated (std::vector<std::wstring>, std::wstring problem);
 	bool setting () const { return phase == Phase::set; }
 	bool wording () const { return words; }
 	enum Why { codesOnly, theWords, toHide, justText };
@@ -50,6 +55,8 @@ protected:
 private:
 	enum class Phase { pick, edit, set } phase = Phase::pick;
 	enum class Drag { none, area, sel, grip, ink, shape, shade, hue, handle, word, slide } drag = Drag::none;
+	For purpose = For::shot; std::wstring asks; bool tall = false; int several = 0; bool handing () const { return purpose == For::scroll || purpose == For::part; } void handOver (); void takeColour (uint32_t); void colours (Canvas&, bool on); void pan (float);
+	std::vector<Block> blocks;
 	Look& look; Out out; Shot shot; Box last, sel, was, view; float k = 1; // k: a picture bigger than the screen is shown smaller
 	std::vector<Shape> list; std::vector<std::vector<Shape>> back, forth; std::shared_ptr<Hidden> hidden;
 	std::unique_ptr<Shape> making; int typing = -1, picked = -1; size_t caret = 0; int depth = 0; float px = 0, py = 0, sx = 0, sy = 0; int gh = 0, gv = 0; bool whole = false;

@@ -14,12 +14,15 @@
 		<button id="new" class="red">NEW SHOT</button>
 	</header>
 	<div class="split">
+		<nav id="places" aria-label="Collections"><div id="placelist"></div><form id="newplace"><input id="placename" placeholder="New collection…" aria-label="New collection" maxlength="60" spellcheck="false"></form></nav>
 		<section id="list" tabindex="-1">
+			<div id="placehead" hidden><input id="placeto" aria-label="Name of this collection" maxlength="60" spellcheck="false"><button id="placeoff">Remove collection</button></div>
 			<div id="kinds" class="row"></div>
 			<div id="days"></div>
 			<p id="none" hidden></p>
 		</section>
 		<aside id="side" hidden>
+			<div id="one">
 			<div class="view"><img id="big" alt=""></div>
 			<h2 id="name"></h2>
 			<dl id="facts"></dl>
@@ -33,7 +36,36 @@
 				<button data-do="show">Show in folder</button>
 				<button data-do="bin">Recycle bin</button>
 			</div>
+			</div>
+			<div id="several" hidden>
+				<h2 id="count"></h2>
+				<div id="two" class="acts"><button id="compare" class="red tall wide">COMPARE</button><button id="both" class="wide">Copy both, side by side</button></div>
+				<button id="binall">Recycle bin</button>
+			</div>
+			<div id="into"><h3>Collections</h3><div id="tags"></div></div>
 		</aside>
+	</div>
+</main>
+<main id="versus" hidden>
+	<header>
+		<h1>COMPARE</h1>
+		<div id="ways" class="pick"></div>
+		<span class="space"></span>
+		<button id="both2">Copy both</button>
+		<button data-go="shots">Back to your shots</button>
+	</header>
+	<div id="stage"><div id="pair"><img id="older" alt="Before" draggable="false"><img id="newer" alt="After" draggable="false"><i id="edge"></i><b class="tag">Before</b><b class="tag right">After</b></div></div>
+	<footer><input id="slide" type="range" min="0" max="100" value="50" aria-label="How much of each"><span id="said" class="quiet"></span></footer>
+</main>
+<main id="buttons" hidden>
+	<header>
+		<h1>YOUR BUTTONS</h1>
+		<span class="space"></span>
+		<button data-go="settings">Back to settings</button>
+	</header>
+	<div class="split">
+		<nav id="mine"></nav>
+		<section id="making"></section>
 	</div>
 </main>
 <main id="settings" hidden>
@@ -47,6 +79,8 @@
 			<h2>Shortcuts</h2>
 			<div id="keys"></div>
 			<p class="quiet">Click one, then press the new keys. Escape leaves it as it was, Backspace clears it.</p>
+			<h2>Your own buttons</h2>
+			<div class="line"><span>Several steps with one press</span><button data-go="buttons">Your buttons</button></div>
 			<div id="busy" hidden><p>Another program is using Print Screen. In Windows 11 it's usually the Snipping Tool.</p><button id="take">Let Nabbshot use it</button></div>
 		</div>
 		<div>
@@ -59,6 +93,10 @@
 			<p id="about" class="quiet"></p>
 			<h2>Capture</h2>
 			<div id="capture"></div>
+			<h2>Translating</h2>
+			<div id="online"></div>
+			<div class="line" id="tongue"><label for="language">Into</label><select id="language"></select></div>
+			<p class="quiet">Puts the words in a shot in your language, on the shot itself: Copy text (W), then Translate. This one goes online. The words are sent to MyMemory, a free translating service. The picture never leaves this computer.</p>
 			<p id="version" class="quiet"></p>
 		</div>
 	</div>

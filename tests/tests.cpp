@@ -1,3 +1,5 @@
+#include "net.h"
+#include "scroll.h"
 #include "grab.h"
 #include "ink.h"
 #include "overlay.h"
@@ -104,6 +106,11 @@ static void keeping ()
 	}
 	{ Store s (at / L"data3", at / L"shots3"); const auto a = s.add (L"App", L"", "Area", 4, 4), b = s.add (L"App", L"", "Area", 4, 4); s.learn (a.id, L"Hello W\u00D6RLD\r\nagain"); s.learn (b.id, L""); s.learn ("nobody", L"hello"); IS (s.saying (L"w\u00F6rl") == (std::vector<std::string> {a.id}) && s.saying (L"zzz").empty () && s.saying (L"").empty () && s.known (b.id) && !s.known ("nobody")); Store again (at / L"data3", at / L"shots3"); IS (again.saying (L"hello").size () == 1); again.drop (a.id); IS (again.saying (L"hello").empty ()); again.forget (); IS (!again.known (b.id)); }
 	Settings z; z.fromJson (json::parse (R"({"keys":{"area":[999,1],"window":"no","screen":[65,99],"again":[-4,2]},"kind":77,"copy":"yes","folder":"..\\up","last":[1,2,"3",4],"name":5,"tool":-3,"size":99999999999})")); IS (z.toJson () == Settings ().toJson ()); z.fromJson (json::array ());
+	{ // Collections, favourites and your own buttons are there next time
+		std::string id; { Store s (at / L"data4", at / L"shots4"); auto e = s.add (L"App", L"", "Area", 4, 4); id = e.id; e.star = true; s.change (e); IS (s.group ("Bugs") && !s.group ("bugs") && !s.group ("  ") && s.group ("Guitar")); s.place (id, "Bugs", true); s.place (id, "Bugs", true); s.set.buttons = {{L"Post it", {'1', MOD_CONTROL}, {"window", "copy", "group:Bugs", "group:Guitar"}}}; s.set.translate = true; s.set.language = "ja"; s.set.taken = {1, 2, 3}; IS (!s.regroup ("Bugs", "guitar") && s.regroup ("Bugs", "Fixes") && s.regroup ("Guitar", "")); s.keep (); }
+		Store s (at / L"data4", at / L"shots4"); const Entry* e = s.find (id); IS (e && e->star && e->groups == std::vector<std::string> {"Fixes"}); IS (s.set.groups == std::vector<std::string> {"Fixes"} && s.set.buttons.size () == 1 && s.set.buttons[0].keys == (Keys {'1', MOD_CONTROL}) && s.set.buttons[0].what == (std::vector<std::string> {"window", "copy", "group:Fixes"})); IS (s.set.translate && s.set.language == "ja" && s.set.taken.size () == 3);
+		Settings t; t.fromJson (json::parse (R"({"language":"xx","buttons":[{"what":["area","format c:","copy"]},5],"groups":[3,""],"taken":["a"]})")); IS (t.language == "en" && t.buttons.size () == 1 && t.buttons[0].what.size () == 2 && t.groups.empty () && t.taken.empty ()); IS (!t.translate);
+	}
 	writeFile (at / L"data" / L"shots.json", {'[', '{', '}', ',', '5', ']'}); writeFile (at / L"data" / L"settings.json", {'{', '"'}); { Store s (at / L"data", at / L"shots"); IS (s.all ().empty ()); IS (s.set.copy); }
 	fs::remove_all (at, no);
 }
@@ -152,6 +159,44 @@ static void using_ ()
 	// Every button does something without falling over, at every size.
 	for (const float z : {1.f, 1.5f, 3.f}) for (const Box b : {Box {0, 0, 1000, 700}, Box {2, 2, 9, 9}, Box {980, 680, 20, 20}, Box {0, 0, 1000, 40}}) { Desk q = d; q.monitors = {{{0, 0, 1000, 700}, z, true}}; o.setUp (q, {}, z); drag ((float)b.x, (float)b.y, (float)b.right (), (float)b.bottom ()); draw (); for (int x = 5; x < 1000; x += 105) for (int y = 5; y < 700; y += 62) { o.mouse ((float)x, (float)y); draw (); if ((x + y) % 7 == 0) { o.press (); o.release (); } if (o.picking ()) break; } }
 }
+static void longer () // scrolling, and joining what goes by
+{
+	Image page (400, 2400, 0xFFF4F4F4); srand (4); for (int row = 0; row < 100; row++) { int x = 20; const int n = 2 + rand () % 9; for (int w = 0; w < n && x < 340; w++) { const int len = 12 + rand () % 60; for (int y = row * 24 + 6; y < row * 24 + 17; y++) for (int p = x; p < std::min (360, x + len); p++) page.at (p, y) = (p * 7 + y * 3 + row) % 5 < 2 ? 0xFF202020 : 0xFFF4F4F4; x += len + 8; } }
+	for (const auto& [head, foot] : {std::pair {0, 0}, {50, 0}, {0, 40}, {50, 40}})
+	{
+		const int H = 500, room = H - head - foot; Joiner j; const auto view = [&, head = head, foot = foot] (int y) { Image v (400, H); for (int r = 0; r < H; r++) for (int x = 0; x < 400; x++) v.at (x, r) = r < head ? 0xFF000000u | (uint32_t)(x / 9 % 2 * 0x505050) : r >= H - foot ? 0xFF000000u | (uint32_t)(x / 5 % 3 * 0x404040) : page.at (x, y + r - head); for (int r = head; r < H - foot; r++) for (int x = 390; x < 400; x++) v.at (x, r) = r - head > y * room / 2400 && r - head < y * room / 2400 + 80 ? 0xFF808080 : 0xFFDDDDDD; return v; };
+		const int start = 700; IS (j.add (view (start)) == Joiner::Got::more); IS (j.add (view (start)) == Joiner::Got::same); for (int y = start + 40; y < 2400 - room; y += 113) j.add (view (y)); j.add (view (2400 - room)); IS (j.add (view (2400 - room - 60)) == Joiner::Got::moved);
+		IS (j.add (view (900)) == Joiner::Got::moved); for (int y = 800; y > 0; y -= 97) j.add (view (y)); j.add (view (0)); IS (j.add (view (30)) == Joiner::Got::moved); j.add (view (0)); // back down past where it began, and up to the top
+		const Image w = j.whole (); IS (w.h == 2400 + head + foot); bool right = w.h == 2400 + head + foot; for (int y = 0; right && y < 2400; y++) for (int x = 0; x < 380; x++) right = right && w.at (x, y + head) == page.at (x, y); IS (right);
+		if (foot && w.h == 2400 + head + foot) IS (w.at (6, w.h - 3) == view (0).at (6, H - 3) && (!head || w.at (12, 3) == view (0).at (12, 3)));
+	}
+	Joiner j; j.add (crop (page, {0, 0, 400, 300})); IS (j.add (noise (400, 300)) == Joiner::Got::lost); IS (j.height () == 300); IS (j.add (crop (page, {0, 90, 400, 300})) == Joiner::Got::more); IS (j.whole ().h == 390);
+	Image s = sideBySide (noise (30, 20), noise (40, 50)); IS (s.w == 86 && s.h == 50); s = sideBySide (noise (300, 20), noise (200, 50)); IS (s.w == 300 && s.h == 86);
+}
+static void languages ()
+{
+	const auto is = [] (const wchar_t* t, const char* l) { const auto r = languageOf (t); if (r != l) printf ("  %s, not %s\n", r.c_str (), l); return r == l; };
+	IS (is (L"The settings are on this page and you can change them", "en")); IS (is (L"La configuraci\u00F3n est\u00E1 en la p\u00E1gina de los ajustes", "es")); IS (is (L"Les r\u00E9glages sont dans une autre page pour vous", "fr")); IS (is (L"Die Einstellungen sind auf der Seite und nicht hier", "de")); IS (is (L"\u8A2D\u5B9A\u3092\u958B\u304F", "ja")); IS (is (L"\u8BBE\u7F6E\u9875\u9762", "zh-CN")); IS (is (L"\uC124\uC815", "ko")); IS (is (L"\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438", "ru")); IS (is (L"\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u0456", "uk")); IS (languageOf (L"12 34").empty ());
+	std::wstring p; IS (answerIn (R"({"responseData":{"translatedText":"Don&#39;t &amp; do","match":1},"responseStatus":200})", p) == L"Don't & do" && p.empty ()); IS (answerIn (R"({"responseData":{"translatedText":"x"},"responseStatus":"200"})", p) == L"x"); IS (answerIn (R"({"responseData":{"translatedText":"MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY"},"responseStatus":200})", p).empty () && !p.empty ()); p.clear (); IS (answerIn (R"({"responseData":{"translatedText":"'XX' IS AN INVALID TARGET LANGUAGE"},"responseStatus":"403"})", p).empty () && !p.empty ()); p.clear (); IS (answerIn ("<html>", p).empty () && !p.empty ());
+	IS (escaped ("a b&c=\xC3\xA9") == "a%20b%26c%3D%C3%A9");
+	const auto measure = [] (const std::wstring& t) { return (float)t.size (); }; IS (wrapped (L"one two three four", 9, measure) == L"one two\nthree\nfour"); IS (wrapped (L"extraordinary", 4, measure) == L"extraordinary"); IS (wrapped (L"\u8BBE\u7F6E\u9875\u9762", 2, measure) == L"\u8BBE\u7F6E\n\u9875\u9762");
+	std::vector<Word> w; const auto row = [&] (const wchar_t* t, int x, int y, int line) { std::wstring one; for (const wchar_t c : std::wstring (t) + L" ") if (c == L' ') { const int n = (int)one.size () * 8; w.push_back ({one, {x, y, n, 14}, line}); x += n + 6; one.clear (); } else one += c; };
+	row (L"This sentence runs on over", 10, 10, 0); row (L"two rows of it.", 10, 30, 1); row (L"Save", 10, 90, 2); row (L"Open", 10, 110, 3); row (L"Far away", 400, 10, 4); const auto b = blocksOf (w, 0, w.size () - 1); IS (b.size () == 4 && b[0].text == L"This sentence runs on over two rows of it." && b[0].lines == 2 && b[0].box.bottom () == 44 && b[1].text == L"Save" && b[2].text == L"Open" && b[3].text == L"Far away");
+	IS (colourText (0xFF2A1F, 0) == L"#FF2A1F" && colourText (0xFF2A1F, 1) == L"rgb(255, 42, 31)" && colourText (0xFF0000, 2) == L"hsl(0, 100%, 50%)" && colourText (0x808080, 2) == L"hsl(0, 0%, 50%)" && colourText (0x3FD07A, 2) == L"hsl(144, 61%, 53%)" && colourText (0xFFFFFF, 2) == L"hsl(0, 0%, 100%)");
+}
+static void choosing () // what else an area can be chosen for
+{
+	const auto pic = std::make_shared<const Image> (noise (1000, 700)); Desk d; d.image = pic; d.monitors = {{{0, 0, 1000, 700}, 1, true}}; Look look; Shot got; std::wstring said, colour_; int closed = 0;
+	Overlay::Out x; x.copyText = [&] (std::wstring t) { said = t; }; x.colour = [&] (std::wstring t) { colour_ = t; }; x.part = [&] (Shot s) { got = std::move (s); closed++; }; Overlay o (look, x); const auto draw = [&] { picture (1000, 700, [&] (Canvas& c) { o.drawOn (c); }); }; const auto drag = [&] (float a, float b, float c, float e) { o.mouse (a, b); o.press (); o.mouse ((a + c) / 2, (b + e) / 2); o.mouse (c, e); o.release (); };
+	for (const For f : {For::scroll, For::part}) { got = {}; o.setUp (d, {}, 1); o.want (f); draw (); drag (100, 100, 400, 300); IS (got.area == Box ({100, 100, 300, 200}) && got.desk.image == pic); got = {}; o.setUp (d, {}, 1); o.want (f); o.mouse (500, 400); o.press (); o.release (); IS (got.area.w == 1000 && got.kind == L"Screen"); }
+	IS (closed == 4); o.setUp (d, {}, 1); o.want (For::colour); draw (); o.mouse (333, 222); o.press (); o.release (); const uint32_t c = pic->at (333, 222) & 0xFFFFFF; IS (look.taken.size () == 1 && look.taken[0] == c && said == hexOf (c) && colour_ == said); look.format = 1; draw (); o.mouse (20, 222); o.key (VK_RETURN, false, false); IS (look.taken.size () == 2 && said.rfind (L"rgb(", 0) == 0);
+	for (int i = 0; i < 20; i++) { o.mouse ((float)(40 + i * 3), 300); o.key ('C', false, false); } IS (look.taken.size () == 12); draw (); o.setUp (d, {}, 1); o.want (For::shot); drag (100, 100, 400, 300); IS (o.area ().w == 300);
+	// Translating: off until it's on, and what comes back goes over the words
+	Image paper (600, 300, 0xFF203040); for (int y = 40; y < 54; y++) for (int q = 50; q < 250; q++) if ((q + y) % 3) paper.at (q, y) = 0xFFF0F0F0; for (int y = 0; y < 300; y++) paper.at (300, y) = 0xFFFFFFFF; Desk e; e.image = std::make_shared<const Image> (paper); e.monitors = {{{0, 0, 600, 300}, 1, true}}; look.language.clear (); o.setUp (e, {}, 1); drag (10, 10, 580, 280); Reading r; r.words = {{L"Hola", {40, 30, 90, 14}, 0}, {L"mundo", {140, 30, 100, 14}, 0}};
+	o.key ('W', false, false); o.heard (Overlay::theWords, r); const auto press = [&] { picture (600, 300, [&] (Canvas& c2) { o.drawOn (c2); }); }; press (); IS (o.wording ()); look.language = "en"; o.translate (); IS (o.wording ()); o.translated ({L"Hello world"}, {}); IS (!o.wording () && o.ink ().size () == 1 && o.ink ()[0].t == Tool::said && o.ink ()[0].text == L"Hello world" && o.ink ()[0].n == 0x203040 && o.ink ()[0].c == 0xF0F0F0); press ();
+	Hidden h (e.image, 1); const Image z = finished (*e.image, o.area (), o.ink (), h); int left_ = 0; for (int q = 200; q < 240; q++) left_ += z.at (q, 36) != 0xFF203040; IS (left_ == 0); o.key ('Z', true, false); IS (o.ink ().empty ());
+	o.key ('W', false, false); o.heard (Overlay::theWords, r); o.translate (); o.translated ({L"This is very much longer than what was there before, and has to go somewhere"}, {}); IS (o.ink ().size () == 1 && o.ink ()[0].zoom < 14 && o.ink ()[0].text.find (L'\n') != std::wstring::npos && o.ink ()[0].b ().x > 255 && o.ink ()[0].b ().x < 300); o.key ('W', false, false); o.heard (Overlay::theWords, r); o.translate (); o.translated ({L""}, L"No answer"); IS (o.wording () && o.ink ().size () == 1);
+}
 static void desk ()
 {
 	const Desk d = grab (true, true); IS (d.image && d.image->w >= 640 && d.image->h >= 480 && !d.monitors.empty ()); bool solid = true; for (const auto p : d.image->px) solid = solid && p >> 24 == 255; IS (solid);
@@ -162,7 +207,7 @@ static void desk ()
 }
 int wmain ()
 {
-	setvbuf (stdout, nullptr, _IONBF, 0); OleInitialize (nullptr); IS (Ui::get ().fonts); const std::pair<const char*, void (*) ()> all[] = {{"files", files}, {"hiding", hiding}, {"changing", changing}, {"setting", setting}, {"reading", reading}, {"colours", colours}, {"names", names}, {"keeping", keeping}, {"using", using_}, {"desk", desk}};
+	setvbuf (stdout, nullptr, _IONBF, 0); OleInitialize (nullptr); IS (Ui::get ().fonts); const std::pair<const char*, void (*) ()> all[] = {{"files", files}, {"hiding", hiding}, {"changing", changing}, {"setting", setting}, {"reading", reading}, {"colours", colours}, {"names", names}, {"keeping", keeping}, {"using", using_}, {"longer", longer}, {"languages", languages}, {"choosing", choosing}, {"desk", desk}};
 	for (const auto& [n, f] : all) { printf ("%s\n", n); f (); }
 	printf ("%d checks, %d wrong\n", count, bad); return bad != 0;
 }

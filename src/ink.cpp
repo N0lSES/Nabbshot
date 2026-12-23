@@ -17,7 +17,7 @@ D2D1_RECT_F Shape::bounds () const
 	for (const auto& p : pts) { r.left = std::min (r.left, p.x); r.top = std::min (r.top, p.y); r.right = std::max (r.right, p.x); r.bottom = std::max (r.bottom, p.y); }
 	if (t == Tool::zoom) { const float z = bubble (), q = z / zoom; return {std::min (a ().x - q, b ().x - z), std::min (a ().y - q, b ().y - z), std::max (a ().x + q, b ().x + z), std::max (a ().y + q, b ().y + z)}; }
 	if (bend.x || bend.y) { const Pt m = middle (); r.left = std::min (r.left, m.x); r.top = std::min (r.top, m.y); r.right = std::max (r.right, m.x); r.bottom = std::max (r.bottom, m.y); }
-	const float w = t == Tool::blur || t == Tool::pix || t == Tool::spot || t == Tool::cut ? 0 : stroke () / 2 + (t == Tool::ruler ? 9 : 3) * k;
+	const float w = t == Tool::blur || t == Tool::pix || t == Tool::spot || t == Tool::cut || t == Tool::said ? 0 : stroke () / 2 + (t == Tool::ruler ? 9 : 3) * k;
 	return {r.left - w, r.top - w, r.right + w, r.bottom + w};
 }
 
@@ -42,7 +42,7 @@ bool Shape::touches (Pt p, float g) const
 		default: return in (r, p.x, p.y);
 	}
 }
-std::vector<Pt> Shape::handles () const { if (pts.size () != 2 || t == Tool::pen || t == Tool::mark || t == Tool::erase || t == Tool::zoom || t == Tool::cut) return {}; std::vector<Pt> v {a (), b ()}; if (t == Tool::line || t == Tool::arrow) v.push_back (middle ()); return v; }
+std::vector<Pt> Shape::handles () const { if (pts.size () != 2 || t == Tool::pen || t == Tool::mark || t == Tool::erase || t == Tool::zoom || t == Tool::cut || t == Tool::said) return {}; std::vector<Pt> v {a (), b ()}; if (t == Tool::line || t == Tool::arrow) v.push_back (middle ()); return v; }
 void Shape::pull (size_t h, Pt to) { if (h < 2) pts[h] = to; else { bend = {to.x - (a ().x + b ().x) / 2, to.y - (a ().y + b ().y) / 2}; const float dx = b ().x - a ().x, dy = b ().y - a ().y, l = std::max (1.f, std::hypot (dx, dy)); if (std::abs (bend.x * dy - bend.y * dx) / l < 5 * k) bend = {}; } } // (nearly straight is straight)
 
 static Com<ID2D1StrokeStyle> ends (bool round)
@@ -100,6 +100,12 @@ void draw (Canvas& c, const Shape& s, const Under& under, int caret)
 			const auto l = layout (s); if (!l) return;
 			c.rt->DrawTextLayout ({p.x, p.y}, l.p, b.p, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
 			if (caret >= 0) { FLOAT x = 0, y = 0; DWRITE_HIT_TEST_METRICS m {}; l->HitTestTextPosition ((UINT32)std::min ((size_t)caret, s.text.size ()), FALSE, &x, &y, &m); c.fill (rect (p.x + x, p.y + y, std::max (1.f, 2 * s.k), m.height > 0 ? m.height : s.letters () * 1.4f), s.c); }
+			return;
+		}
+		case Tool::said:
+		{
+			c.fill (r, (uint32_t)s.n); const float h = s.zoom * 1.25f; const auto lines = 1 + std::count (s.text.begin (), s.text.end (), L'\n'); float y = (r.top + r.bottom - h * (float)lines) / 2;
+			for (size_t i = 0; i <= s.text.size ();) { const size_t e = std::min (s.text.find (L'\n', i), s.text.size ()); c.text (s.text.substr (i, e - i), {r.left, y, r.right + 1000, y + h}, s.zoom, s.c); y += h; i = e + 1; }
 			return;
 		}
 		case Tool::ruler:

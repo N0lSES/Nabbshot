@@ -21,5 +21,6 @@ inline constexpr std::pair<uint32_t, uint32_t> BLENDS[] = {{0xFF2A1F, 0x4A0F0B},
 std::pair<uint32_t, uint32_t> coloursOf (const Image&); // two that suit it
 Image resized (const Image&, int w, int h);
 Box backdropSize (Box shot, const Backdrop&, const Beside&, float k); // how big it comes out. k: the size of one ordinary pixel (for a typed size: 1, or smaller for a small copy of it)
+Image sideBySide (const Image&, const Image&); // two shots as one picture
 Image onBackdrop (const Image&, const Backdrop&, const Beside&, float k);
 } // namespace nabbshot

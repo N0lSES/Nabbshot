@@ -5,13 +5,13 @@ const host = window.chrome?.webview;
 const tell = (t, more) => host?.postMessage({ t, ...more });
 const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
-let state = { shots: [], keys: [], set: {} }, on = '', kind = 'All', hearing = -1, said = 0;
-const KEYS = ['Choose an area', 'This window', 'Whole screen', 'Same area again', 'Choose an area in 3 seconds', 'Pin the last shot', 'Open your shots', 'Copy the text in an area'];
+let state = { shots: [], keys: [], set: {}, groups: [], buttons: [], languages: [] }, on = '', place = '', many = new Set(), kind = 'All', hearing = -1, said = 0;
+const KEYS = ['Choose an area', 'This window', 'Whole screen', 'Same area again', 'Choose an area in 3 seconds', 'Pin the last shot', 'Open your shots', 'Copy the text in an area', 'Scrolling capture', 'Take a colour'];
 const AFTER = [['copy', 'Copy it'], ['keepCopies', 'Keep copied shots for good'], ['preview', 'Show the small preview'], ['sound', 'Play a sound']];
 const CAPTURE = [['magnifier', 'Show the magnifier'], ['pointer', 'Include the mouse pointer'], ['hdr', 'Correct colours on HDR screens'], ['startup', 'Start with Windows'], ['words', 'Find shots by the words in them']];
 const KINDS = [['Small', 'Exactly the same picture in about half the space.'], ['PNG', 'Opens in everything, takes about twice the space.'], ['JPG', 'Loses a little quality. Best for photos and games.']];
 
-function go(page) { $('shots').hidden = page !== 'shots'; $('settings').hidden = page !== 'settings'; if (page !== 'settings') hear(-1); }
+function go(page) { for (const p of ['shots', 'settings', 'buttons', 'versus']) $(p).hidden = page !== p; hear(-1); }
 window.nabbshotGo = go; // (the build's own check uses it)
 
 // ---------- Your shots ----------
@@ -27,27 +27,90 @@ const left = (s) => `${Math.max(1, Math.ceil((s.until - Date.now() / 1000) / 60)
 const nameOf = (s) => s.title || s.app || (s.kind === 'Screen' ? 'Whole screen' : 'Shot');
 function seen() {
 	const words = $('find').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-	return state.shots.filter((s) => (kind === 'All' || (kind === 'Temp' ? s.until : s.kind === kind)) && words.every((w) => found[w]?.has(s.id) || `${nameOf(s)} ${s.app} ${s.file} ${dayName(s.at)}`.toLowerCase().includes(w)));
+	return state.shots.filter((s) => (place === '' || (place === '*' ? s.star : s.groups?.includes(place.slice(1)))) && (kind === 'All' || (kind === 'Temp' ? s.until : s.kind === kind)) && words.every((w) => found[w]?.has(s.id) || `${nameOf(s)} ${s.app} ${s.file} ${dayName(s.at)}`.toLowerCase().includes(w)));
 }
 const cards = new Map(); // kept from one look to the next, so the pictures don't blink
 function card(s) {
 	let c = cards.get(s.id);
 	if (!c) {
-		c = make('button', { className: 'shot' }, make('span', { className: 'pic' }, make('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: false })), make('b'), make('span', { className: 'small' }));
-		c.onclick = () => { on = s.id; show(); };
-		c.ondblclick = () => tell('edit', { id: s.id });
+		const b = make('button', { className: 'shot', draggable: true }, make('span', { className: 'pic' }, make('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: false })), make('b'), make('span', { className: 'small' }));
+		b.onclick = (e) => { choose(s.id, e.ctrlKey, e.shiftKey); show(); };
+		b.ondblclick = (e) => { if (!e.ctrlKey && !e.shiftKey) tell('edit', { id: s.id }); };
+		b.ondragstart = (e) => { if (!chosen().includes(s.id)) { choose(s.id); show(); } e.dataTransfer.setData('text/plain', 'shots'); e.dataTransfer.effectAllowed = 'copy'; };
+		const star = make('button', { className: 'star' }, drawing(STAR));
+		star.onclick = () => { const now = state.shots.find((x) => x.id === s.id); tell('star', { ids: [s.id], on: !now?.star }); };
+		c = make('div', { className: 'cell' }, b, star);
 		cards.set(s.id, c);
 	}
 	const src = s.ready ? `shot/${encodeURIComponent(s.id)}?${s.w}x${s.h}&${s.seen || 0}` : '', img = c.querySelector('img');
 	if (img.dataset.src !== src) { img.dataset.src = src; if (src) img.src = src; }
-	c.querySelector('b').textContent = nameOf(s); c.querySelector('.small').textContent = [time(s.at), s.until ? left(s) : s.kind].filter(Boolean).join(' · '); c.classList.toggle('temp', !!s.until);
-	c.classList.toggle('now', s.id === on); c.setAttribute('aria-pressed', s.id === on);
+	const b = c.firstChild, star = c.lastChild; star.classList.toggle('lit', !!s.star); star.setAttribute('aria-pressed', !!s.star); star.setAttribute('aria-label', 'Favourite'); star.title = s.star ? 'Not a favourite any more' : 'Favourite';
+	c.querySelector('b').textContent = nameOf(s); c.querySelector('.small').textContent = [time(s.at), s.until ? left(s) : s.kind].filter(Boolean).join(' · '); b.classList.toggle('temp', !!s.until);
+	const yes = chosen().includes(s.id); b.classList.toggle('now', yes); b.setAttribute('aria-pressed', yes);
 	return c;
 }
+const STAR = 'M12 3.5l2.6 5.6 6 .7-4.5 4.2 1.2 6-5.3-3-5.3 3 1.2-6L3.4 9.8l6-.7z';
+function drawing(d) { const n = 'http://www.w3.org/2000/svg', v = document.createElementNS(n, 'svg'), p = document.createElementNS(n, 'path'); v.setAttribute('viewBox', '0 0 24 24'); p.setAttribute('d', d); v.append(p); return v; }
+
+// ---------- Choosing one or several ----------
+const chosen = () => (many.size > 1 ? [...many] : on ? [on] : []);
+function choose(id, add = false, reach = false) {
+	const l = seen().map((s) => s.id);
+	if (reach && on) { const a = l.indexOf(on), b = l.indexOf(id); if (a >= 0 && b >= 0) { many = new Set(l.slice(Math.min(a, b), Math.max(a, b) + 1)); return; } }
+	if (add) { if (many.size < 2) many = new Set(on ? [on] : []); if (many.has(id)) many.delete(id); else many.add(id); if (many.size === 1) on = [...many][0]; else if (many.has(id)) on = id; return; }
+	many.clear(); on = id;
+}
+
+// ---------- Collections ----------
+function places() {
+	const row = (key, name, n) => {
+		const b = make('button', { className: key === place ? 'at' : '', onclick: () => { place = key; many.clear(); show(); } }, make('span', { textContent: name }), make('i', { textContent: n }));
+		if (key[0] === '#' || key === '*') { // shots can be dropped on it
+			b.ondragover = (e) => { e.preventDefault(); b.classList.add('drop'); }; b.ondragleave = () => b.classList.remove('drop');
+			b.ondrop = (e) => { e.preventDefault(); b.classList.remove('drop'); if (key === '*') tell('star', { ids: chosen(), on: true }); else tell('place', { ids: chosen(), name, on: true }); bar(`Put in ${name}`, false, 2500); };
+		}
+		return b;
+	};
+	if (place[0] === '#' && !state.groups.includes(place.slice(1))) place = '';
+	$('placelist').replaceChildren(row('', 'Everything', state.shots.length), row('*', 'Favourites', state.shots.filter((s) => s.star).length), make('hr'), ...state.groups.map((g) => row(`#${g}`, g, state.shots.filter((s) => s.groups?.includes(g)).length)));
+	$('placehead').hidden = place[0] !== '#'; if (document.activeElement !== $('placeto')) $('placeto').value = place.slice(1);
+}
+$('newplace').onsubmit = (e) => { e.preventDefault(); const name = $('placename').value.trim(); if (!name) return; $('placename').value = ''; tell('group', { name, ids: [] }); };
+$('placeto').onkeydown = (e) => { if (e.key === 'Enter') $('placeto').blur(); else if (e.key === 'Escape') { $('placeto').value = place.slice(1); $('placeto').blur(); } };
+$('placeto').onblur = () => { const to = $('placeto').value.trim(), name = place.slice(1); if (place[0] !== '#' || !to || to === name) { $('placeto').value = name; return; } if (!state.groups.some((g) => g !== name && g.toLowerCase() === to.toLowerCase())) place = `#${to}`; tell('regroup', { name, to }); };
+$('placeoff').onclick = () => { const name = place.slice(1); place = ''; tell('regroup', { name, to: '' }); bar(`${name} is gone. Its shots are still here.`, false, 4000); };
+function tags() {
+	const ids = chosen(), list = state.shots.filter((s) => ids.includes(s.id)); $('into').hidden = !ids.length;
+	$('tags').replaceChildren(...(state.groups.length ? state.groups.map((g) => { const all = list.length > 0 && list.every((s) => s.groups?.includes(g)); return make('button', { textContent: g, className: all ? 'on' : '', onclick: () => tell('place', { ids, name: g, on: !all }) }); }) : [make('p', { className: 'quiet', textContent: 'Make one on the left, then put shots in it here or by dragging.' })]));
+}
+
+// ---------- Comparing two ----------
+let way = 'Slider', pair = [];
+const WAYS = { Slider: 'Drag to compare', Fade: 'Fade between them', 'Only what changed': 'Black means the same' };
+function compare() {
+	pair = state.shots.filter((s) => chosen().includes(s.id)).sort((a, b) => a.at - b.at); if (pair.length !== 2) return;
+	const src = (s) => `shot/${encodeURIComponent(s.id)}?${s.w}x${s.h}&${s.seen || 0}`; $('older').src = src(pair[0]); $('newer').src = src(pair[1]);
+	$('slide').value = 50; go('versus'); versus();
+}
+function versus() {
+	const at = +$('slide').value, w = Math.max(pair[0]?.w || 1, pair[1]?.w || 1), h = Math.max(pair[0]?.h || 1, pair[1]?.h || 1), room = $('stage').getBoundingClientRect(), k = Math.min(1, (room.width - 48) / w, (room.height - 32) / h);
+	$('pair').style.width = `${w * k}px`; $('pair').style.height = `${h * k}px`; for (const [i, id] of ['older', 'newer'].entries()) { $(id).style.width = `${(pair[i]?.w || w) * k}px`; $(id).style.height = `${(pair[i]?.h || h) * k}px`; }
+	$('ways').replaceChildren(...Object.keys(WAYS).map((n) => make('button', { textContent: n, className: n === way ? 'on' : '', onclick: () => { way = n; versus(); } })));
+	const slider = way === 'Slider', n = $('newer').style; $('pair').className = slider ? 'sliding' : ''; $('edge').hidden = !slider; $('edge').style.left = `${at}%`;
+	n.clipPath = slider ? `inset(0 0 0 ${(at / 100) * w * k}px)` : ''; n.opacity = way === 'Fade' ? at / 100 : 1; n.mixBlendMode = way === 'Only what changed' ? 'difference' : 'normal';
+	$('slide').style.visibility = way === 'Only what changed' ? 'hidden' : ''; for (const t of document.querySelectorAll('.tag')) t.hidden = way === 'Only what changed'; $('said').textContent = WAYS[way];
+}
+$('older').onload = $('newer').onload = (e) => { const s = pair[e.target.id === 'older' ? 0 : 1]; if (s && !s.w) { s.w = e.target.naturalWidth; s.h = e.target.naturalHeight; } versus(); };
+$('slide').oninput = versus; addEventListener('resize', () => { if (!$('versus').hidden) versus(); });
+$('pair').onpointerdown = $('pair').onpointermove = (e) => { if (!(e.buttons & 1) || way === 'Only what changed') return; $('pair').setPointerCapture(e.pointerId); const r = $('pair').getBoundingClientRect(); $('slide').value = ((e.clientX - r.left) / r.width) * 100; versus(); };
+$('compare').onclick = compare; $('both').onclick = $('both2').onclick = () => tell('both', { ids: chosen() });
+$('binall').onclick = () => { for (const id of chosen()) tell('bin', { id }); many.clear(); };
+
 let shownIds = '';
 function show() {
-	const list = seen(), now = list.find((s) => s.id === on) || list[0]; on = now?.id || '';
-	$('kinds').replaceChildren(...['All', 'Area', 'Window', 'Screen', 'Temp'].map((k) => make('button', { textContent: k, className: k === kind ? 'on' : '', onclick: () => { kind = k; show(); } })));
+	places(); const list = seen(); for (const id of many) if (!list.some((s) => s.id === id)) many.delete(id);
+	const now = list.find((s) => s.id === on) || list[0]; on = now?.id || ''; const several = many.size > 1;
+	$('kinds').replaceChildren(...['All', 'Area', 'Window', 'Screen', 'Long', 'Temp'].map((k) => make('button', { textContent: k, className: k === kind ? 'on' : '', onclick: () => { kind = k; show(); } })));
 	const ids = list.map((s) => s.id).join();
 	for (const s of list) card(s);
 	if (ids !== shownIds) {
@@ -57,8 +120,8 @@ function show() {
 		for (const id of cards.keys()) if (!state.shots.some((s) => s.id === id)) cards.delete(id);
 	}
 	$('none').hidden = !!list.length;
-	$('none').textContent = state.shots.length ? kind === 'Temp' && !$('find').value ? 'No temp copies. What you copy without saving waits here for 30 minutes.' : 'Nothing matches. Try the app’s name, or another kind.' : `Nothing here yet. ${state.keys[0]?.set ? `Press ${state.keys[0].text}` : 'Click New shot'}, then drag a box or click a window.`;
-	$('side').hidden = !now;
+	$('none').textContent = state.shots.length ? kind === 'Temp' && !$('find').value ? 'No temp copies. What you copy without saving waits here for 30 minutes.' : place && !$('find').value && kind === 'All' ? place === '*' ? 'No favourites yet. The star on a shot puts it here.' : 'Nothing in here yet. Drag shots onto its name.' : 'Nothing matches. Try the app’s name, or another kind.' : `Nothing here yet. ${state.keys[0]?.set ? `Press ${state.keys[0].text}` : 'Click New shot'}, then drag a box or click a window.`;
+	$('side').hidden = !now; $('one').hidden = several; $('several').hidden = !several; $('two').hidden = many.size !== 2; $('count').textContent = `${many.size} shots chosen`; tags();
 	if (!now) return;
 	const src = cards.get(now.id).querySelector('img').dataset.src;
 	if ($('big').dataset.src !== src) { $('big').dataset.src = src; if (src) $('big').src = src; }
@@ -66,7 +129,7 @@ function show() {
 	const facts = [['Size', now.w ? `${now.w} × ${now.h}` : ''], ['From', now.app], ['Taken', `${dayName(now.at)}, ${time(now.at)}`], ['File', now.file], ['Kept', now.until ? `Temp copy, ${left(now)}` : '']].filter((f) => f[1]);
 	$('facts').replaceChildren(...facts.flatMap(([k, v]) => [make('dt', { textContent: k }), make('dd', { textContent: v })]));
 	$('keep').hidden = !now.until;
-	for (const b of document.querySelectorAll('aside button')) b.disabled = !now.ready;
+	for (const b of document.querySelectorAll('#one button')) b.disabled = !now.ready;
 }
 $('big').onload = () => { const s = state.shots.find((x) => x.id === on); if (s && !s.w) { s.w = $('big').naturalWidth; s.h = $('big').naturalHeight; $('big').dataset.src = cards.get(s.id).querySelector('img').dataset.src = `shot/${encodeURIComponent(s.id)}?${s.w}x${s.h}&${s.seen || 0}`; show(); } };
 let found = {}, wait = 0; // word → the shots that say it (the program looks)
@@ -74,13 +137,13 @@ $('find').oninput = () => { show(); clearTimeout(wait); wait = setTimeout(() => 
 $('new').onclick = () => tell('new');
 $('copy').onclick = () => tell('copy', { id: on });
 for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => tell(b.dataset.do, { id: on });
-for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => go(b.dataset.go);
+for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => { go(b.dataset.go); if (b.dataset.go === 'buttons') buttons(); };
 $('undo').onclick = () => tell('undo');
 function bar(text, undo = false, ms = 0) { clearTimeout(said); $('bar').hidden = !text; $('bar').firstElementChild.textContent = text; $('undo').hidden = !undo; $('bar').style.paddingRight = undo ? '' : '16px'; if (ms) said = setTimeout(() => bin(), ms); }
 function bin() { const n = state.bin || 0; bar(n ? `${n === 1 ? '1 shot' : `${n} shots`} on the way to the Recycle Bin` : '', true); }
 
 // ---------- Settings ----------
-function hear(i) { if (hearing === i) return; const was = hearing; hearing = i; if (i >= 0) tell('hear', { on: true }); else if (was >= 0) tell('hear', { on: false }); keys(); }
+function hear(i) { if (hearing === i) return; const was = hearing; hearing = i; if (i >= 0) tell('hear', { on: true }); else if (was >= 0) tell('hear', { on: false }); keys(); buttons(); }
 function keys() {
 	$('keys').replaceChildren(...KEYS.map((name, i) => {
 		const k = state.keys[i] || {}, b = make('button', { textContent: hearing === i ? 'Press keys…' : k.text || '', className: hearing === i ? 'red' : !k.set ? 'off' : k.failed ? 'bad' : '', onclick: () => hear(hearing === i ? -1 : i) });
@@ -90,17 +153,49 @@ function keys() {
 	$('busy').hidden = hearing >= 0 || !(state.keys[0]?.failed && /Print Screen$/.test(state.keys[0].text));
 }
 const switches = (into, rows) => $(into).replaceChildren(...rows.map(([key, name]) => make('label', { className: 'line' }, make('span', { textContent: name }), make('input', { type: 'checkbox', checked: !!state.set[key], onchange: (e) => tell('set', { key, on: e.target.checked }) }))));
+// ---------- Your own buttons ----------
+const TAKES = { area: 'Choose an area', window: 'This window', screen: 'Whole screen', again: 'Same area again' };
+const DOES = { draw: 'Draw on it', hide: 'Hide private details', backdrop: 'Add a backdrop', text: 'Copy its text', copy: 'Copy it', save: 'Save it', pin: 'Pin it on top' };
+const READY = [['Ready to post', ['window', 'hide', 'backdrop', 'copy']], ['Bug report', ['area', 'draw', 'copy', 'pin']], ['Just the words', ['area', 'text']]];
+const MOST = 6; let which = 0;
+const stepName = (s) => TAKES[s] || DOES[s] || (s.startsWith('group:') ? `Put in ${s.slice(6)}` : s);
+function put(i, b) { tell('button', { i, name: b.name, what: b.what }); }
+function buttons() {
+	if ($('buttons').hidden) return;
+	const all = state.buttons; which = Math.min(which, Math.max(0, all.length - 1)); const b = all[which];
+	$('mine').replaceChildren(...all.map((x, i) => make('button', { className: i === which ? 'at' : '', onclick: () => { which = i; hear(-1); buttons(); } }, make('span', { textContent: x.name || 'Your button' }), make('i', { textContent: x.set ? x.text : '' }))), ...(all.length < MOST ? [make('button', { className: 'new', textContent: 'New button', onclick: () => { which = all.length; put(all.length, { name: 'New button', what: ['area', 'copy'] }); } })] : []));
+	if (!b) {
+		$('making').replaceChildren(make('h2', { textContent: 'One press, several steps' }), make('p', { className: 'quiet', textContent: 'A button takes a shot and does the rest by itself. Each one can have its own shortcut, and they’re all in the menu by the clock. Start with one of these, and change it however you like.' }), make('div', { className: 'ready' }, ...READY.map(([name, what], i) => make('button', { onclick: () => { which = 0; put(0, { name, what }); } }, make('b', { textContent: name }), make('span', { className: 'small', textContent: what.map(stepName).join(' → ') })))));
+		return;
+	}
+	const i = which, change = (f) => { const what = b.what.slice(); f(what); b.what = what; put(i, b); buttons(); }, h = KEYS.length + i;
+	if (document.activeElement?.id === 'called' && +document.activeElement.dataset.i === i && hearing < 0) { steps(b, change); return; } // (still typing its name)
+	const name = make('input', { id: 'called', value: b.name, maxLength: 40, spellcheck: false, oninput: () => { b.name = name.value; put(i, b); } }); name.dataset.i = i; name.setAttribute('aria-label', 'Name of this button');
+	const key = make('button', { textContent: hearing === h ? 'Press keys…' : b.set ? b.text : 'Set a shortcut', className: hearing === h ? 'red' : b.failed ? 'bad' : '', onclick: () => hear(hearing === h ? -1 : h) });
+	$('making').replaceChildren(make('div', { className: 'row top' }, name, key, make('button', { textContent: 'Try it', onclick: () => tell('try', { i }) }), make('button', { textContent: 'Remove', onclick: () => tell('unbutton', { i }) })), ...(b.failed && hearing < 0 ? [make('p', { className: 'quiet', textContent: 'Another program has these keys.' })] : []), make('div', { id: 'steps' }));
+	steps(b, change);
+}
+function steps(b, change) {
+	const add = [...Object.keys(DOES), ...state.groups.map((g) => `group:${g}`)].filter((s) => !b.what.includes(s)), first = b.what.find((s) => TAKES[s]) || 'area', rest = b.what.filter((s) => !TAKES[s]);
+	const set = (f) => change((w) => { const r = rest.slice(); f(r); w.splice(0, w.length, first, ...r); });
+	$('steps').replaceChildren(make('h2', { textContent: 'It starts with' }), make('div', { className: 'chips' }, ...Object.entries(TAKES).map(([k, n]) => make('button', { textContent: n, className: k === first ? 'on' : '', onclick: () => change((w) => w.splice(0, w.length, k, ...rest)) }))),
+		make('h2', { textContent: 'Then' }), make('ol', {}, ...rest.map((s, n) => make('li', {}, make('span', { textContent: stepName(s) }), make('button', { textContent: '↑', title: 'Earlier', disabled: !n, onclick: () => set((r) => r.splice(n - 1, 2, r[n], r[n - 1])) }), make('button', { textContent: '×', title: 'Leave it out', onclick: () => set((r) => r.splice(n, 1)) })))),
+		...(rest.length ? [] : [make('p', { className: 'quiet', textContent: 'Nothing yet, so it only copies the shot.' })]), ...(add.length && rest.length < 10 ? [make('h2', { textContent: 'Add a step' }), make('div', { className: 'chips' }, ...add.map((s) => make('button', { textContent: stepName(s), onclick: () => set((r) => r.push(s)) })))] : []));
+}
+
 let drawn = '';
 function settings() {
 	keys();
-	const s = state.set, same = JSON.stringify(s); if (same !== drawn) { drawn = same; switches('after', AFTER); switches('capture', CAPTURE); }
+	const s = state.set, same = JSON.stringify(s); if (same !== drawn) { drawn = same; switches('after', AFTER); switches('capture', CAPTURE); switches('online', [['translate', 'Translate words in a shot']]); }
+	$('tongue').hidden = !s.translate; if ($('language').length !== state.languages.length) $('language').replaceChildren(...state.languages.map(([value, textContent]) => make('option', { value, textContent }))); $('language').value = s.language;
 	$('kind').replaceChildren(...KINDS.map(([name], i) => make('button', { textContent: name, className: s.kind === i ? 'on' : '', onclick: () => tell('set', { key: 'kind', to: i }) })));
 	$('about').replaceChildren(KINDS[s.kind]?.[1] || '', make('br'), `Looks like: ${state.sample || ''}`, make('br'), 'You can use {app}, {title}, {date}, {time}, {width} and {height}.');
 	$('folder').textContent = state.folder || ''; $('folder').title = 'Choose another folder';
 	if (document.activeElement !== $('pattern')) $('pattern').value = s.name ?? '';
-	$('version').textContent = `Nabbshot ${state.version || ''}. Everything stays on this computer.`;
+	$('version').textContent = `Nabbshot ${state.version || ''}. ${s.translate ? 'Everything but the words you translate stays on this computer.' : 'Everything stays on this computer.'}`;
 }
 $('pattern').oninput = () => tell('set', { key: 'name', to: $('pattern').value });
+$('language').onchange = () => tell('set', { key: 'language', to: $('language').value });
 $('folder').onclick = () => tell('folder');
 $('open').onclick = () => tell('open');
 $('take').onclick = () => tell('printscreen');
@@ -112,23 +207,28 @@ function heard(e) {
 	if ([16, 17, 18, 91, 92, 20, 229, 0].includes(vk)) return true;
 	if (vk === 27 && !mod) { hear(-1); return true; }
 	const i = hearing, alone = vk === 44 || (vk >= 112 && vk <= 135) || [19, 145, 45].includes(vk);
-	if (vk === 8 && !mod) { hearing = -1; tell('keys', { i, vk: 0, mod: 0 }); keys(); return true; }
+	if (vk === 8 && !mod) { hearing = -1; tell('keys', { i, vk: 0, mod: 0 }); keys(); buttons(); return true; }
 	if (!alone && !(mod & ~4)) { bar('Add Ctrl, Alt or the Windows key, so typing still works.', false, 4000); return true; }
-	hearing = -1; tell('keys', { i, vk, mod }); keys();
+	hearing = -1; tell('keys', { i, vk, mod }); keys(); buttons();
 	return true;
 }
 addEventListener('keyup', heard, true);
 addEventListener('keydown', (e) => {
-	if (heard(e) || $('shots').hidden) return;
+	if (heard(e)) return;
+	if (!$('versus').hidden && e.key === 'Escape') { go('shots'); return; }
+	if ($('shots').hidden || ['placename', 'placeto'].includes(document.activeElement?.id)) return;
 	const typing = document.activeElement === $('find');
 	if (e.key === 'Escape' && typing) { $('find').value = ''; show(); $('list').focus(); } else if (e.ctrlKey && e.key === 'f') { e.preventDefault(); $('find').focus(); } else if (typing || !on) return;
+	else if (e.key === 'Escape' && many.size) { many.clear(); show(); }
+	else if (e.ctrlKey && e.key === 'a') { e.preventDefault(); many = new Set(seen().map((s) => s.id)); show(); }
+	else if (many.size > 1 && (e.key === 'Delete' || (e.ctrlKey && e.key === 'c'))) { if (e.key === 'Delete') $('binall').click(); }
 	else if (e.ctrlKey && e.key === 'c' && !String(getSelection())) tell('copy', { id: on });
 	else if (e.key === 'Delete') { const l = seen(), i = l.findIndex((s) => s.id === on), id = on; on = (l[i + 1] || l[i - 1] || {}).id || ''; tell('bin', { id }); }
 	else if (e.ctrlKey && e.key === 'z') tell('undo');
 	else if (e.key.startsWith('Arrow')) {
 		const l = seen(), i = l.findIndex((s) => s.id === on), here = cards.get(on).getBoundingClientRect(); let next = l[i + ({ ArrowLeft: -1, ArrowRight: 1 }[e.key] || 0)];
 		if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { const down = e.key === 'ArrowDown', far = l.map((s) => ({ s, r: cards.get(s.id).getBoundingClientRect() })).filter(({ r }) => (down ? r.top > here.top + 4 : r.top < here.top - 4)).sort((a, b) => Math.abs(a.r.top - here.top) - Math.abs(b.r.top - here.top) || Math.abs(a.r.left - here.left) - Math.abs(b.r.left - here.left)); next = far[0]?.s; }
-		if (next) { e.preventDefault(); on = next.id; show(); cards.get(on).scrollIntoView({ block: 'nearest' }); cards.get(on).focus({ preventScroll: true }); }
+		if (next) { e.preventDefault(); many.clear(); on = next.id; show(); cards.get(on).scrollIntoView({ block: 'nearest' }); cards.get(on).firstChild.focus({ preventScroll: true }); }
 	}
 });
 
@@ -136,7 +236,7 @@ let copied = 0;
 host?.addEventListener('message', (e) => {
 	const m = e.data;
 	if (m.t === 'page') go(m.page);
-	else if (m.t === 'state') { const was = new Map(state.shots.map((s) => [s.id, s])); state = m; for (const s of m.shots) { const o = was.get(s.id); s.seen = (o?.seen || 0) + (o && !o.ready && s.ready ? 1 : 0); if (!s.w && o?.w) { s.w = o.w; s.h = o.h; } } show(); settings(); bin(); }
+	else if (m.t === 'state') { const was = new Map(state.shots.map((s) => [s.id, s])); state = m; for (const s of m.shots) { const o = was.get(s.id); s.seen = (o?.seen || 0) + (o && !o.ready && s.ready ? 1 : 0); if (!s.w && o?.w) { s.w = o.w; s.h = o.h; } } show(); settings(); buttons(); bin(); }
 	else if (m.t === 'found') { found = Object.fromEntries(Object.entries(m.by).map(([w, ids]) => [w, new Set(ids)])); show(); }
 	else if (m.t === 'copied') { clearTimeout(copied); $('copy').textContent = 'COPIED'; copied = setTimeout(() => { $('copy').textContent = 'COPY'; }, 1500); }
 	else if (m.t === 'sorry') bar(m.text, false, 5000);

@@ -13,18 +13,26 @@ using json = nlohmann::json;
 struct Keys { UINT vk = 0, mod = 0; bool operator== (const Keys&) const = default; };
 std::wstring keysName (Keys); // "Ctrl + Print Screen"
 std::wstring keysShort (Keys); // "Ctrl PrtSc"
-inline const char* const ACTIONS[] = {"area", "window", "screen", "again", "timer", "pin", "shots", "text"};
-inline constexpr int KEYS = 8;
+inline const char* const ACTIONS[] = {"area", "window", "screen", "again", "timer", "pin", "shots", "text", "scroll", "colour"};
+inline constexpr int KEYS = 10;
+
+struct Steps // a button of your own: what it does, one thing after the other
+{
+	std::wstring name; Keys keys; std::vector<std::string> what; // from STEPS. "group:Name" puts it in that collection
+};
+inline const char* const STEPS[] = {"area", "window", "screen", "again", "draw", "hide", "backdrop", "text", "copy", "save", "pin"}; // the first four take the picture
+inline bool takes (const std::string& s) { return std::find (STEPS, STEPS + 4, s) != STEPS + 4; }
+bool goodStep (const std::string&);
 
 struct Settings
 {
-	Keys keys[KEYS] = {{VK_SNAPSHOT, 0}, {VK_SNAPSHOT, MOD_ALT}, {VK_SNAPSHOT, MOD_SHIFT}, {VK_SNAPSHOT, MOD_CONTROL}, {}, {}, {}, {}};
+	Keys keys[KEYS] = {{VK_SNAPSHOT, 0}, {VK_SNAPSHOT, MOD_ALT}, {VK_SNAPSHOT, MOD_SHIFT}, {VK_SNAPSHOT, MOD_CONTROL}, {}, {}, {}, {}, {}, {}};
 	bool copy = true, keepCopies = false, preview = true, sound = false, magnifier = true, pointer = false, hdr = true, startup = true, welcomed = false, words = true;
 	Kind kind = Kind::webp; std::wstring folder, name = L"{app} {date} {time}";
-	int colour = 0xFF2A1F, size = 1; std::vector<uint32_t> own; Box last; Backdrop drop; std::vector<Backdrop> looks;
+	int colour = 0xFF2A1F, size = 1; std::vector<uint32_t> own; Box last; Backdrop drop; std::vector<Backdrop> looks; std::vector<uint32_t> taken; int format = 0; bool translate = false; std::string language = "en"; std::vector<Steps> buttons; std::vector<std::string> groups;
 	json toJson () const; void fromJson (const json&);
 };
-struct Entry { std::string id, title, app, kind; int64_t at = 0; int w = 0, h = 0; std::wstring file; int64_t until = 0; }; // file: its name in the folder; at: seconds since 1970; until: a temporary copy, and when it goes (0: kept)
+struct Entry { std::string id, title, app, kind; int64_t at = 0; int w = 0, h = 0; std::wstring file; int64_t until = 0; bool star = false; std::vector<std::string> groups; bool in (const std::string& g) const { return std::find (groups.begin (), groups.end (), g) != groups.end (); } }; // file: its name in the folder; at: seconds since 1970; until: a temporary copy, and when it goes (0: kept)
 std::wstring fileName (const std::wstring& pattern, const std::wstring& app, const std::wstring& title, const SYSTEMTIME&, int w, int h);
 
 class Store
@@ -43,6 +51,9 @@ public:
 	bool waiting () const { for (const auto& e : list) if (e.until) return true; return false; }
 	static constexpr int64_t HALF_HOUR = 1800; static const wchar_t* const TEMP; static int64_t clock ();
 	void change (const Entry&);
+	bool group (const std::string& name); // a new collection. False if it can't be called that
+	bool regroup (const std::string& name, const std::string& to); // called something else, or gone (its shots stay)
+	void place (const std::string& id, const std::string& name, bool in_);
 	const Entry* find (const std::string& id) const;
 	void drop (const std::string& id, bool keepNote = true);
 	void look (); // what's really in the folder: shots moved in or away by hand

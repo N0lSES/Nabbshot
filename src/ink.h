@@ -4,11 +4,12 @@
 
 namespace nabbshot
 {
-enum class Tool { move, pen, line, arrow, box, circle, mark, text, step, ruler, blur, pix, erase, spot, zoom, cut };
+enum class Tool { move, pen, line, arrow, box, circle, mark, text, step, ruler, blur, pix, erase, spot, zoom, cut, said };
 struct Shape
 {
 	Tool t = Tool::pen; std::vector<Pt> pts; uint32_t c = colour::red; int size = 1; float k = 1; int n = 0; std::wstring text;
 	bool alt = false; // the tool's other way: a square spotlight or magnifier, a torn cut
+	// said: words put in place of others. n: what's behind them. zoom: the letters' size
 	Pt bend; // how far an arrow or line is pulled aside, at its middle
 	float zoom = 2; // of a magnifier
 	Pt a () const { return pts.front (); }
