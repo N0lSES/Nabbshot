@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- A new icon: Nabbit in a selection box.
+
 ## 0.1.0
 
 The first Nabbshot.
