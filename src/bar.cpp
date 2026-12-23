@@ -58,7 +58,7 @@ bool Bar::show ()
 	s = m->scale; screen = m->box; area = Recorder::fitting (area, screen); if (follow) { const Box f = frameOf (follow); away = {area.x - f.x, area.y - f.y}; }
 	if (!create (L"Nabbshot recording", size (), WS_EX_TOPMOST | WS_EX_NOACTIVATE)) return false; leaveOut (hwnd); edge.show (area, s); place (); drawNow (); ShowWindow (hwnd, SW_SHOWNOACTIVATE); SetTimer (hwnd, 1, 100, nullptr); return true;
 }
-void Bar::press () { if (recorder) stop (); else if (count) { count = 0; KillTimer (hwnd, 2); redraw (); } else { count = 3; SetTimer (hwnd, 2, 800, nullptr); redraw (); } }
+void Bar::press () { if (!hwnd) return; if (recorder) stop (); else if (count) { count = 0; KillTimer (hwnd, 2); redraw (); } else { count = 3; SetTimer (hwnd, 2, 800, nullptr); redraw (); } }
 void Bar::start () { count = 0; recorder = std::make_unique<Recorder> (area, set, folder); if (follow) recorder->place (area.x, area.y); place (); redraw (); }
 void Bar::stop ()
 {

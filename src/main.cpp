@@ -60,6 +60,7 @@ public:
 	~App () { job.reset (); empty (); saver.reset (); Reader::stop (); }
 	HWND hwnd = nullptr; Store store; bool testing = false;
 
+	void testClip (const fs::path& d) { Entry e; e.id = "r1"; e.kind = "Video"; e.app = "Nabbit"; e.title = "Charts"; e.w = 1000; e.h = 682; e.length = 4; e.file = (d / L"video.mp4").wstring (); e.until = Store::clock () + Store::HALF_HOUR * 48; thumb (e.id, frameAt (e.file, 1)); store.hold (e); }
 	void start (bool quiet)
 	{
 		listen (true); tray (NIM_ADD); clean (); store.expire (Store::clock ()); { std::error_code no; for (fs::directory_iterator i (thumbs (), no), end; !no && i != end; i.increment (no)) if (i->path ().extension () == L".jpg" && !store.find (utf8 (i->path ().stem ().wstring ()))) { std::error_code x; fs::remove (i->path (), x); } } SetTimer (hwnd, TEMP, 20000, nullptr);
@@ -200,7 +201,6 @@ private:
 	}
 	fs::path thumbs () const { return cache / L"Looks"; }
 	void thumb (const std::string& id, const Image& i) const { if (!i) return; std::error_code no; fs::create_directories (thumbs (), no); const int w = std::min (i.w, 960); writeFile (thumbs () / (wide (id) + L".jpg"), encode (w == i.w ? i : resized (i, w, std::max (1, i.h * w / i.w)), Kind::jpg)); }
-	void testClip (const fs::path& d) { Entry e; e.id = "r1"; e.kind = "Video"; e.app = "Nabbit"; e.title = "Charts"; e.w = 1000; e.h = 682; e.length = 4; e.file = (d / L"video.mp4").wstring (); e.until = Store::clock () + Store::HALF_HOUR * 48; thumb (e.id, frameAt (e.file, 1)); store.hold (e); }
 	std::string opened; // the recording on the trim page
 	void showClip ()
 	{
