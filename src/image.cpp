@@ -51,7 +51,7 @@ Image pixelated (const Image& i, int n)
 	return o;
 }
 
-static std::vector<uint8_t> webp (const Image& i)
+static std::vector<uint8_t> toWebp (const Image& i)
 {
 	WebPConfig c; WebPPicture p;
 	if (!WebPConfigInit (&c) || !WebPPictureInit (&p) || !WebPConfigLosslessPreset (&c, 4)) return {};
@@ -65,7 +65,7 @@ static std::vector<uint8_t> webp (const Image& i)
 std::vector<uint8_t> encode (const Image& i, Kind k)
 {
 	if (!i) return {};
-	if (k == Kind::small && i.w <= WEBP_MAX_DIMENSION && i.h <= WEBP_MAX_DIMENSION) return webp (i);
+	if (k == Kind::webp && i.w <= WEBP_MAX_DIMENSION && i.h <= WEBP_MAX_DIMENSION) return toWebp (i);
 	IWICImagingFactory* wic = Ui::get ().wic.p;
 	Com<IStream> s; Com<IWICBitmapEncoder> e; Com<IWICBitmapFrameEncode> f; Com<IPropertyBag2> bag; Com<IWICBitmap> b; Com<IWICFormatConverter> to;
 	if (FAILED (CreateStreamOnHGlobal (nullptr, TRUE, s.put ())) || FAILED (wic->CreateEncoder (k == Kind::jpg ? GUID_ContainerFormatJpeg : GUID_ContainerFormatPng, nullptr, e.put ()))) return {};

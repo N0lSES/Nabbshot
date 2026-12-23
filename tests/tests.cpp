@@ -14,10 +14,10 @@ static float srgb (float v) { v /= 255; return v <= 0.04045f ? v / 12.92f : std:
 
 static void files ()
 {
-	for (const auto& i : {noise (61, 43), noise (1, 1), noise (300, 2), Image (500, 400, 0xFF123456)}) for (const Kind k : {Kind::small, Kind::png}) { const auto d = encode (i, k); IS (!d.empty ()); IS (same (decode (d), i)); }
+	for (const auto& i : {noise (61, 43), noise (1, 1), noise (300, 2), Image (500, 400, 0xFF123456)}) for (const Kind k : {Kind::webp, Kind::png}) { const auto d = encode (i, k); IS (!d.empty ()); IS (same (decode (d), i)); }
 	Image soft (200, 120); for (int y = 0; y < 120; y++) for (int x = 0; x < 200; x++) soft.at (x, y) = 0xFF000000u | (uint32_t)x << 16 | (uint32_t)y << 8 | 90;
 	const auto j = decode (encode (soft, Kind::jpg)); IS (j.w == 200 && j.h == 120); int most = 0; if (j.px.size () == soft.px.size ()) for (size_t n = 0; n < j.px.size (); n++) for (int c = 0; c < 24; c += 8) most = std::max (most, std::abs ((int)((j.px[n] >> c) & 255) - (int)((soft.px[n] >> c) & 255))); IS (most < 12);
-	IS (!decode ({})); IS (!decode ({1, 2, 3, 4, 5})); auto cut = encode (noise (90, 90), Kind::small); cut.resize (cut.size () / 2); IS (!decode (cut)); cut = encode (noise (90, 90), Kind::png); cut.resize (30); IS (!decode (cut));
+	IS (!decode ({})); IS (!decode ({1, 2, 3, 4, 5})); auto cut = encode (noise (90, 90), Kind::webp); cut.resize (cut.size () / 2); IS (!decode (cut)); cut = encode (noise (90, 90), Kind::png); cut.resize (30); IS (!decode (cut));
 	const Image n = noise (40, 30), c = crop (n, {35, 25, 50, 50}); IS (c.w == 5 && c.h == 5 && c.at (0, 0) == n.at (35, 25) && c.at (4, 4) == n.at (39, 29)); IS (!crop (n, {60, 0, 5, 5}));
 }
 static void hiding ()

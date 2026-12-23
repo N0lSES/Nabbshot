@@ -189,7 +189,7 @@ private:
 	void save (Shot& s, const Picture& pic)
 	{
 		Entry e; const Entry* had = s.id.empty () ? nullptr : store.find (s.id); Kind k = store.set.kind;
-		if (had) { e = *had; e.w = pic->w; e.h = pic->h; const auto x = store.at (e).extension ().wstring (); k = x == L".webp" ? Kind::small : x == L".png" ? Kind::png : Kind::jpg; store.change (e); }
+		if (had) { e = *had; e.w = pic->w; e.h = pic->h; const auto x = store.at (e).extension ().wstring (); k = x == L".webp" ? Kind::webp : x == L".png" ? Kind::png : Kind::jpg; store.change (e); }
 		else { e = store.add (s.app, s.title, utf8 (s.kind), pic->w, pic->h); s.id = e.id; }
 		store.writing.insert (e.id); saver->add ({pic, store.at (e), k, e.id});
 	}
@@ -345,7 +345,7 @@ int WINAPI wWinMain (HINSTANCE me, HINSTANCE, PWSTR, int)
 		else
 		{
 			app.testing = true; pictures (check, desktop, scale); const auto i = decode (readFile (desktop)); const Box parts[] = {{250, 196, 538, 436}, {802, 214, 228, 228}, {1096, 270, 300, 396}, {70, 46, 1000, 682}, {0, 0, 1440, 900}}; const wchar_t* const names[][3] = {{L"Nabbit", L"Charts", L"Area"}, {L"Nabbit", L"Now playing", L"Area"}, {L"Notepad", L"notes.txt", L"Window"}, {L"Nabbit", L"Charts", L"Window"}, {L"", L"", L"Screen"}};
-			if (i) for (int k = 4; k >= 0; k--) { const Image c = crop (i, parts[k]); Entry e = app.store.add (names[k][0], names[k][1], utf8 (names[k][2]), c.w, c.h); if (k > 2) { e.at -= 86400; app.store.change (e); } writeFile (app.store.at (e), encode (c, Kind::small)); }
+			if (i) for (int k = 4; k >= 0; k--) { const Image c = crop (i, parts[k]); Entry e = app.store.add (names[k][0], names[k][1], utf8 (names[k][2]), c.w, c.h); if (k > 2) { e.at -= 86400; app.store.change (e); } writeFile (app.store.at (e), encode (c, Kind::webp)); }
 			web::pictures (check, [&] (int c) { code = c; PostQuitMessage (0); }); app.pages (L"shots"); if (!web::isOpen ()) PostQuitMessage (0);
 		}
 		MSG m; while (GetMessageW (&m, nullptr, 0, 0) > 0) { TranslateMessage (&m); DispatchMessageW (&m); }

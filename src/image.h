@@ -7,8 +7,8 @@ namespace nabbshot
 Image crop (const Image&, Box);
 Image blurred (const Image&, int radius);
 Image pixelated (const Image&, int block);
-enum class Kind { small, png, jpg };
-std::vector<uint8_t> encode (const Image&, Kind); // small: WebP, exactly the same picture in less space
+enum class Kind { webp, png, jpg };
+std::vector<uint8_t> encode (const Image&, Kind); // webp: nothing lost, exactly the same picture in less space
 Image decode (const std::vector<uint8_t>&);
 std::vector<uint8_t> readFile (const fs::path&);
 bool writeFile (const fs::path&, const std::vector<uint8_t>&);
