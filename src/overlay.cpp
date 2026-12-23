@@ -17,9 +17,19 @@ static const ToolInfo TOOLS[] = {
 	{Tool::blur, L"Blur", L"M12 3c4 5 6 8 6 11C18 17.31 15.31 20 12 20C8.69 20 6 17.31 6 14c0-3 2-6 6-11z", L"Drag over what to soften", 'B', false, false, true},
 	{Tool::pix, L"Pixelate", L"M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16", L"Drag over what to hide", 'X', false, false, false},
 };
-static const std::pair<const wchar_t*, uint32_t> COLOURS[] = {{L"Red", 0xFF2A1F}, {L"Yellow", 0xFFD23F}, {L"Green", 0x3FD07A}, {L"Blue", 0x39A0FF}, {L"White", 0xFFFFFF}, {L"Black", 0x0C0C0C}};
+static const std::pair<const wchar_t*, uint32_t> COLOURS[] = {{L"Red", 0xFF2A1F}, {L"Orange", 0xFF8A1F}, {L"Yellow", 0xFFD23F}, {L"Green", 0x3FD07A}, {L"Teal", 0x2CC9C0}, {L"Blue", 0x39A0FF}, {L"Purple", 0x9B5CFF}, {L"Pink", 0xFF5CB8}, {L"Brown", 0x9A6238}, {L"Grey", 0x8E8E8A}, {L"White", 0xFFFFFF}, {L"Black", 0x0C0C0C}};
 static const ToolInfo& infoOf (Tool t) { for (const auto& i : TOOLS) if (i.t == t) return i; return TOOLS[0]; }
 std::wstring hexOf (uint32_t c) { wchar_t t[8]; swprintf (t, 8, L"#%06X", (unsigned)(c & 0xFFFFFF)); return t; }
+uint32_t fromHsv (float h, float s, float v)
+{
+	const auto f = [&] (float n) { const float k = std::fmod (n + h * 6, 6.f), c = v - v * s * std::clamp (std::min (k, 4 - k), 0.f, 1.f); return (uint32_t)std::lround (std::clamp (c, 0.f, 1.f) * 255); };
+	return f (5) << 16 | f (3) << 8 | f (1);
+}
+void toHsv (uint32_t c, float& h, float& s, float& v)
+{
+	const float r = (float)((c >> 16) & 255) / 255, g = (float)((c >> 8) & 255) / 255, b = (float)(c & 255) / 255, m = std::max ({r, g, b}), d = m - std::min ({r, g, b}); v = m; s = m > 0 ? d / m : 0;
+	if (d > 0) { h = m == r ? (g - b) / d : m == g ? 2 + (b - r) / d : 4 + (r - g) / d; h = h < 0 ? (h + 6) / 6 : h / 6; } // (a grey keeps the hue it had)
+}
 static std::wstring sizeOf (const Box& b) { return std::to_wstring (b.w) + L" \u00D7 " + std::to_wstring (b.h); }
 static std::wstring cutTo (std::wstring s, size_t n) { if (s.size () > n) { s.resize (n - 1); s += L'\u2026'; } return s; }
 
@@ -89,7 +99,23 @@ void Overlay::begin (Box b, std::wstring kind)
 	shot.kind = std::move (kind); shot.title = w && shot.kind != L"Screen" ? w->title : L""; shot.app = w && shot.kind != L"Screen" ? w->app : L"";
 	list.clear (); back.clear (); forth.clear (); picked = typing = -1; phase = Phase::edit;
 }
-void Overlay::again () { if (still) { close (); return; } phase = Phase::pick; drag = Drag::none; list.clear (); back.clear (); forth.clear (); picked = typing = -1; whole = false; depth = 0; redraw (); }
+void Overlay::colourIn (uint32_t c, bool step)
+{
+	look.c = c; if (Shape* n = chosen ()) if (n->t != Tool::blur && n->t != Tool::pix && n->c != c) { if (step && typing < 0) remember (); n = chosen (); n->c = c; }
+	redraw ();
+}
+void Overlay::mix (bool open)
+{
+	if (open && !mixing) { toHsv (look.c, hue, sat, val); hex = hexOf (look.c).substr (1); if (picked >= 0 && typing < 0) remember (); }
+	if (!open && mixing) // yours to use again
+	{
+		bool known = false; for (const auto& [n, c] : COLOURS) known = known || c == look.c;
+		if (!known) { std::erase (look.own, look.c); look.own.insert (look.own.begin (), look.c); if (look.own.size () > 4) look.own.resize (4); }
+	}
+	mixing = open; dropping = false; redraw ();
+}
+void Overlay::mixed () { const uint32_t c = fromHsv (hue, sat, val); hex = hexOf (c).substr (1); colourIn (c, false); }
+void Overlay::again () { if (still) { close (); return; } mixing = dropping = false; phase = Phase::pick; drag = Drag::none; list.clear (); back.clear (); forth.clear (); picked = typing = -1; whole = false; depth = 0; redraw (); }
 void Overlay::undo () { endTyping (); if (back.empty ()) return; forth.push_back (list); list = back.back (); back.pop_back (); picked = -1; redraw (); }
 void Overlay::redo () { endTyping (); if (forth.empty ()) return; back.push_back (list); list = forth.back (); forth.pop_back (); picked = -1; redraw (); }
 void Overlay::endTyping () { if (typing < 0) return; if (list[(size_t)typing].text.empty ()) { list.erase (list.begin () + typing); if (!back.empty ()) back.pop_back (); } typing = -1; }
@@ -106,6 +132,10 @@ void Overlay::down ()
 {
 	const Pt p = at (); px = p.x; py = p.y; sx = mx; sy = my; note.clear ();
 	if (phase == Phase::pick) { drag = Drag::area; return; }
+	if (dropping) { const Image& i = *shot.desk.image; const uint32_t c = i.at (std::clamp ((int)p.x, 0, i.w - 1), std::clamp ((int)p.y, 0, i.h - 1)) & 0xFFFFFF; dropping = false; toHsv (c, hue, sat, val); hex = hexOf (c).substr (1); colourIn (c, false); return; }
+	if (mixing && in (shade, mx, my)) { drag = Drag::shade; moved (); return; }
+	if (mixing && in (rainbow, mx, my)) { drag = Drag::hue; moved (); return; }
+	if (mixing) mix (false); // a click elsewhere takes the colour
 	const D2D1_RECT_F r = onScreen (sel);
 	if (!still)
 	{
@@ -143,6 +173,8 @@ void Overlay::moved ()
 	switch (drag)
 	{
 		case Drag::none: return;
+		case Drag::shade: sat = std::clamp ((mx - shade.left) / (shade.right - shade.left), 0.f, 1.f); val = 1 - std::clamp ((my - shade.top) / (shade.bottom - shade.top), 0.f, 1.f); mixed (); return;
+		case Drag::hue: hue = std::clamp ((my - rainbow.top) / (rainbow.bottom - rainbow.top), 0.f, 0.9999f); mixed (); return;
 		case Drag::area:
 		{
 			if (std::abs (mx - sx) + std::abs (my - sy) < 6 * s) return;
@@ -191,12 +223,12 @@ void Overlay::up ()
 void Overlay::wheel (int by)
 {
 	if (phase == Phase::pick) { const Window* w = shot.desk.windowAt ((int)mx, (int)my); int n = 0; if (w) { std::vector<Box> v; for (const auto& p : w->parts) if (p.has ((int)mx, (int)my) && std::find (v.begin (), v.end (), p) == v.end ()) { v.push_back (p); n++; } } depth = std::clamp (depth - by, 0, n); }
-	else look.size = std::clamp (look.size + by, 0, 2);
+	else { look.size = std::clamp (look.size + by, 0, 2); if (Shape* n = chosen ()) n->size = look.size; }
 	redraw ();
 }
 void Overlay::type (wchar_t c)
 {
-	if (typing < 0) return;
+	if (mixing || typing < 0) return;
 	auto& t = list[(size_t)typing].text;
 	if (c == L'\b') { if (caret) t.erase (--caret, 1); }
 	else if (c == L'\r') t.insert (caret++, 1, L'\n');
@@ -206,6 +238,16 @@ void Overlay::type (wchar_t c)
 bool Overlay::key (UINT v, bool ctrl, bool shift)
 {
 	note.clear (); redraw ();
+	if (mixing) // typing a colour code
+	{
+		const auto take = [&] { if (hex.size () != 6) return; const uint32_t c = (uint32_t)wcstoul (hex.c_str (), nullptr, 16); toHsv (c, hue, sat, val); colourIn (c, false); };
+		if (v == VK_ESCAPE && dropping) dropping = false;
+		else if (v == VK_ESCAPE || v == VK_RETURN) mix (false);
+		else if (v == VK_BACK) { if (!hex.empty ()) hex.pop_back (); }
+		else if (ctrl && v == 'V') { if (hwnd && OpenClipboard (hwnd)) { if (const HANDLE h = GetClipboardData (CF_UNICODETEXT)) if (const auto* c = (const wchar_t*)GlobalLock (h)) { std::wstring in; for (; *c && in.size () < 6; c++) if (iswxdigit (*c)) in += (wchar_t)towupper (*c); GlobalUnlock (h); if (in.size () == 6) { hex = in; take (); } } CloseClipboard (); } }
+		else if (!ctrl && ((v >= '0' && v <= '9') || (v >= 'A' && v <= 'F') || (v >= VK_NUMPAD0 && v <= VK_NUMPAD9))) { if (hex.size () >= 6) hex.clear (); hex += (wchar_t)(v >= VK_NUMPAD0 && v <= VK_NUMPAD9 ? v - VK_NUMPAD0 + '0' : v); take (); }
+		return true;
+	}
 	if (typing >= 0 && !(ctrl && (v == 'S' || v == 'Z' || v == 'Y')) && v != VK_F3)
 	{
 		auto& t = list[(size_t)typing].text;
@@ -278,7 +320,7 @@ bool Overlay::button (Canvas& c, D2D1_RECT_F r, const wchar_t* icon, bool on, bo
 }
 void Overlay::magnifier (Canvas& c)
 {
-	const Image& i = *shot.desk.image; const int x = std::clamp ((int)mx, 0, i.w - 1), y = std::clamp ((int)my, 0, i.h - 1), n = 19; const float z = std::round (8 * s), side = z * n, foot = 32 * s;
+	const Image& i = *shot.desk.image; const Pt here = at (); const int x = std::clamp ((int)here.x, 0, i.w - 1), y = std::clamp ((int)here.y, 0, i.h - 1), n = 19; const float z = std::round (8 * s), side = z * n, foot = 32 * s;
 	const Box m = screenBox (); float l = mx + 22 * s, t = my + 22 * s;
 	if (l + side + 2 > (float)m.right ()) l = mx - 22 * s - side;
 	if (t + side + foot + 2 > (float)m.bottom ()) t = my - 22 * s - side - foot;
@@ -290,7 +332,7 @@ void Overlay::magnifier (Canvas& c)
 	c.frame (rect (l - 1, t - 1, side + 2, side + foot + 2), colour::strong); c.fill (rect (l, t + side, side, 1), colour::line);
 	const uint32_t p = i.at (x, y); const auto sw = rect (l + 8 * s, t + side + 9 * s, 14 * s, 14 * s); c.fill (sw, p & 0xFFFFFF); c.frame (sw, colour::strong);
 	const auto line = rect (l + 29 * s, t + side, side - 37 * s, foot); c.text (note.empty () ? hexOf (p) : note, line, 12 * s, colour::text, true);
-	if (note.empty ()) c.text (L"C: copy", line, 12 * s, colour::muted, false, Side::right);
+	if (note.empty ()) c.text (dropping ? L"Click" : L"C: copy", line, 12 * s, colour::muted, false, Side::right);
 }
 void Overlay::paintPick (Canvas& c)
 {
@@ -331,7 +373,8 @@ void Overlay::paintEdit (Canvas& c)
 	if (!still) for (int h = -1; h <= 1; h++) for (int v = -1; v <= 1; v++) if (h || v) { const float g = std::round (11 * s), x = std::round (r.left + (r.right - r.left) * (float)(h + 1) / 2 - g / 2), y = std::round (r.top + (r.bottom - r.top) * (float)(v + 1) / 2 - g / 2); c.fill (rect (x, y, g, g), colour::white); c.frame (rect (x, y, g, g), colour::red, 2 * s); }
 	const Box sb = screenBox (); const std::wstring t = sizeOf (sel); const float tw = c.width (t, 12 * s, true) + 18 * s, th = 26 * s; const auto q = rect (r.left, r.top - th - 6 * s < (float)sb.y ? r.top + 10 * s : r.top - th - 6 * s, tw, th);
 	c.fill (q, colour::bg); c.frame (q, colour::strong); c.text (t, q, 12 * s, colour::text, true, Side::middle);
-	if (drag == Drag::none || drag == Drag::ink || drag == Drag::shape) toolbar (c);
+	if (dropping) { magnifier (c); return; }
+	if (drag == Drag::none || drag == Drag::ink || drag == Drag::shape || drag == Drag::shade || drag == Drag::hue) toolbar (c);
 }
 void Overlay::toolbar (Canvas& c)
 {
@@ -341,7 +384,7 @@ void Overlay::toolbar (Canvas& c)
 	const float x = std::round (std::clamp ((r.left + r.right - w) / 2, (float)m.x + 12 * s, std::max ((float)m.x + 12 * s, (float)m.right () - w - 12 * s))); y = std::round (std::max (y, (float)m.y + 8 * s));
 	const auto all = rect (x, y, w, h); c.fill (all, colour::bg); hit (all, nullptr);
 	float at = x; const auto line = [&] { c.fill (rect (at, y, 1, h), colour::line); };
-	for (const auto& t : TOOLS) { button (c, rect (at, y, b, h), t.icon, look.tool == t.t, true, [this, t] { endTyping (); look.tool = t.t; picked = -1; redraw (); }, std::wstring (t.name) + L" (" + t.key + L")" + (*t.hint ? L" \u00B7 " + std::wstring (t.hint) : L"")); if (t.gap) line (); at += b; }
+	for (const auto& t : TOOLS) { button (c, rect (at, y, b, h), t.icon, look.tool == t.t, true, [this, t] { endTyping (); if (mixing) mix (false); look.tool = t.t; picked = -1; redraw (); }, std::wstring (t.name) + L" (" + t.key + L")" + (*t.hint ? L" \u00B7 " + std::wstring (t.hint) : L"")); if (t.gap) line (); at += b; }
 	button (c, rect (at, y, b, h), L"M8 5L4 9l4 4M4 9h10C16.76 9 19 11.24 19 14C19 16.76 16.76 19 14 19H9", false, !back.empty (), [this] { undo (); }, L"Undo (Ctrl+Z)"); line (); at += b;
 	button (c, rect (at, y, b, h), L"M16 5l4 4l-4 4M20 9H10C7.24 9 5 11.24 5 14C5 16.76 7.24 19 10 19h5", false, !forth.empty (), [this] { redo (); }, L"Redo (Ctrl+Y)"); at += b;
 	button (c, rect (at, y, b, h), L"M9 3h6l-1 7l4 4H6l4-4zM12 14v7", false, true, [this] { finish (Then::pin); }, L"Pin on top (F3)"); line (); at += b;
@@ -351,29 +394,57 @@ void Overlay::toolbar (Canvas& c)
 	c.frame (all, colour::strong);
 
 	// Colours and thickness stand beside the box: on its left, else its right, else just inside it. Clear of the tools either way.
-	const ToolInfo& t = infoOf (look.tool); if (!t.coloured && !t.sized) return;
-	const float cw = std::round (42 * s), sw = 22 * s, cell = 30 * s, pad = 6 * s, away = 14 * s, len = std::round (pad * 2 + (t.coloured ? cell * 6 : 0) + (t.sized ? cell * 3 : 0) + (t.coloured && t.sized ? pad * 2 + 1 : 0));
+	const Shape* mine = chosen (); const ToolInfo& t = infoOf (mine ? mine->t : look.tool); if (!t.coloured && !t.sized) { mixing = false; return; } // (something you've drawn and clicked can still be changed)
+	const uint32_t rgbNow = mine ? mine->c : look.c; const int sizeNow = mine ? mine->size : look.size;
+	const float cell = 30 * s, sw = std::round (22 * s), pad = 5 * s, cw = std::round (cell * 2 + pad * 2), away = 14 * s, third = (cw - 2) / 3; const size_t rows = std::size (COLOURS) / 2, own = 1 + look.own.size (), ownRows = (own + 1) / 2;
+	const float len = std::round (pad * 2 + cell * (float)(rows + ownRows) + pad * 2 + 1 + (t.sized ? pad * 2 + 1 + cell : 0));
 	const bool onLeft = r.left - away - cw >= (float)m.x + 6 * s, onRight = !onLeft && r.right + away + cw <= (float)m.right () - 6 * s;
 	const float cx = std::round (onLeft ? r.left - away - cw : onRight ? r.right + away : std::max (r.left, (float)m.x) + away); float cy = r.top + (onLeft || onRight ? 0 : 42 * s);
 	const float lo = (float)m.y + 8 * s, hi = (float)m.bottom () - 8 * s - len; cy = std::clamp (cy, lo, std::max (lo, hi));
 	if (cx < x + w + pad && cx + cw > x - pad && cy < y + h + pad && cy + len > y - pad) { const float over_ = y - pad - len, under_ = y + h + pad; cy = over_ >= lo ? over_ : under_ <= hi ? under_ : cy; }
 	cy = std::round (cy); const auto col = rect (cx, cy, cw, len); c.fill (col, colour::bg); hit (col, nullptr); float oy = cy + pad;
-	Shape* now = typing >= 0 ? &list[(size_t)typing] : nullptr; const auto say = [&] (const wchar_t* n, D2D1_RECT_F q) { tip = n; tipAt = q; tipSide = onRight || !(onLeft || onRight) ? 1 : -1; };
-	if (t.coloured) for (const auto& [n, rgb] : COLOURS)
+	const auto say = [&] (const std::wstring& n, D2D1_RECT_F q) { tip = n; tipAt = q; tipSide = onLeft ? -1 : 1; }; const auto cellAt = [&] (size_t i) { return rect (cx + pad + cell * (float)(i % 2), oy + cell * (float)(i / 2), cell, cell); }; const auto rule = [&] { oy += pad; c.fill (rect (cx, std::round (oy), cw, 1), colour::line); oy += pad + 1; };
+	const auto swatch = [&] (D2D1_RECT_F q, uint32_t rgb, const std::wstring& name)
 	{
-		const auto all_ = rect (cx, oy, cw, cell), q = rect (std::round (cx + (cw - sw) / 2), std::round (oy + (cell - sw) / 2), std::round (sw), std::round (sw)); const float g = std::round (3 * s);
-		c.fill (q, rgb); c.frame (q, colour::strong); if (look.c == rgb) c.frame ({q.left - g, q.top - g, q.right + g, q.bottom + g}, colour::white, std::max (1.f, std::round (2 * s))); if (over (all_)) say (n, all_);
-		hit (all_, [this, rgb = rgb, now] { look.c = rgb; if (now) now->c = rgb; redraw (); }); oy += cell;
-	}
-	if (t.coloured && t.sized) { oy += pad; c.fill (rect (cx, std::round (oy), cw, 1), colour::line); oy += pad + 1; }
-	if (t.sized) for (int i = 0; i < 3; i++)
+		const auto in_ = rect (std::round (q.left + (cell - sw) / 2), std::round (q.top + (cell - sw) / 2), sw, sw); const float g = std::round (3 * s); c.fill (in_, rgb); c.frame (in_, colour::strong);
+		if (rgbNow == rgb) c.frame ({in_.left - g, in_.top - g, in_.right + g, in_.bottom + g}, colour::white, std::max (1.f, std::round (2 * s)));
+		if (over (q)) say (name, q);
+		hit (q, [this, rgb] { if (mixing) mix (false); colourIn (rgb); });
+	};
+	for (size_t i = 0; i < std::size (COLOURS); i++) swatch (cellAt (i), COLOURS[i].second, COLOURS[i].first);
+	oy += cell * (float)rows; rule ();
+	{ const auto q = cellAt (0); if (mixing) c.fill (q, colour::line); else if (over (q)) c.fill (q, 0x2A2A28); c.icon (L"M12 4v16M4 12h16", q, 17 * s, colour::text); if (over (q) && !mixing) say (L"Your own colour", q); hit (q, [this] { mix (!mixing); }); }
+	for (size_t i = 0; i < look.own.size (); i++) swatch (cellAt (i + 1), look.own[i], hexOf (look.own[i]));
+	const float ownY = oy; oy += cell * (float)ownRows;
+	if (t.sized)
 	{
-		const auto q = rect (cx + 1, oy, cw - 2, cell); if (look.size == i) c.fill (q, colour::line); else if (over (q)) c.fill (q, 0x2A2A28);
-		const float d = (i == 0 ? 4.f : i == 1 ? 8.f : 13.f) * s / 2; const D2D1_ELLIPSE e {{(q.left + q.right) / 2, (q.top + q.bottom) / 2}, d, d}; c.rt->FillEllipse (&e, c.brush (colour::text).p);
-		if (over (q)) say (i == 0 ? L"Thin" : i == 1 ? L"Medium" : L"Thick", q);
-		hit (q, [this, i, now] { look.size = i; if (now) now->size = i; redraw (); }); oy += cell;
+		rule ();
+		for (int i = 0; i < 3; i++)
+		{
+			const auto q = rect (cx + 1 + third * (float)i, oy, third, cell); if (sizeNow == i) c.fill (q, colour::line); else if (over (q)) c.fill (q, 0x2A2A28);
+			const float d = (i == 0 ? 4.f : i == 1 ? 8.f : 13.f) * s / 2; const D2D1_ELLIPSE e {{(q.left + q.right) / 2, (q.top + q.bottom) / 2}, d, d}; c.rt->FillEllipse (&e, c.brush (colour::text).p);
+			if (over (q)) say (i == 0 ? L"Thin" : i == 1 ? L"Medium" : L"Thick", q);
+			hit (q, [this, i] { look.size = i; if (Shape* n = chosen ()) if (n->size != i) { if (typing < 0) remember (); chosen ()->size = i; } redraw (); });
+		}
 	}
 	c.frame (col, colour::strong);
+	if (mixing) panel (c, col.left, col.right, ownY, onLeft);
+}
+void Overlay::panel (Canvas& c, float left, float right, float y, bool onLeft) // a colour of your own
+{
+	const Box m = screenBox (); const float pad = 12 * s, side = std::round (170 * s), strip = std::round (18 * s), line = std::round (32 * s), w = side + strip + pad * 3, h = side + line * 2 + pad * 3 + 6 * s, gap = 6 * s;
+	float x = onLeft ? left - gap - w : right + gap; if (x < (float)m.x + gap) x = right + gap; if (x + w > (float)m.right () - gap) x = left - gap - w;
+	x = std::round (x); y = std::round (std::clamp (y - 40 * s, (float)m.y + gap, std::max ((float)m.y + gap, (float)m.bottom () - gap - h))); const auto all = rect (x, y, w, h); c.fill (all, colour::bg); hit (all, nullptr);
+	shade = rect (x + pad, y + pad, side, side); rainbow = rect (shade.right + pad, y + pad, strip, side);
+	c.blend (shade, {{0xFFFFFF, 1.f}, {fromHsv (hue, 1, 1), 1.f}}, false); c.blend (shade, {{0, 0.f}, {0, 1.f}}, true); c.blend (rainbow, {{0xFF0000, 1.f}, {0xFFFF00, 1.f}, {0x00FF00, 1.f}, {0x00FFFF, 1.f}, {0x0000FF, 1.f}, {0xFF00FF, 1.f}, {0xFF0000, 1.f}}, true);
+	const D2D1_ELLIPSE e {{shade.left + sat * side, shade.top + (1 - val) * side}, 6 * s, 6 * s}, e2 {e.point, 7.5f * s, 7.5f * s}; c.rt->DrawEllipse (&e2, c.brush (0).p, 1.5f * s); c.rt->DrawEllipse (&e, c.brush (0xFFFFFF).p, 2 * s);
+	const float hy = std::round (rainbow.top + hue * side); c.fill ({rainbow.left - 3 * s, hy - 3 * s, rainbow.right + 3 * s, hy + 3 * s}, 0); c.fill ({rainbow.left - 2 * s, hy - 2 * s, rainbow.right + 2 * s, hy + 2 * s}, 0xFFFFFF);
+	hits.push_back ({shade, nullptr, {}, true}); hits.push_back ({{rainbow.left - 4 * s, rainbow.top, rainbow.right + 4 * s, rainbow.bottom}, nullptr, {}, true}); rainbow.left -= 4 * s; rainbow.right += 4 * s;
+	float ly = shade.bottom + pad; const float in_ = w - pad * 2; const auto sw = rect (x + pad, ly, line, line), box = rect (sw.right - 1, ly, in_ - line + 1, line); c.fill (sw, look.c); c.frame (sw, colour::strong); c.frame (box, colour::strong);
+	c.text (L"#" + hex, {box.left + 10 * s, box.top, box.right, box.bottom}, 13 * s, colour::text, true); c.fill (rect (box.left + 11 * s + c.width (L"#" + hex, 13 * s, true), box.top + 8 * s, std::max (1.f, std::floor (s)), line - 16 * s), colour::text, 0.8f); c.text (L"type it", {box.left, box.top, box.right - 10 * s, box.bottom}, 12 * s, colour::muted, false, Side::right);
+	ly += line + 6 * s; const float half = std::round ((in_ - 6 * s) * 0.62f); const auto drop = rect (x + pad, ly, half, line), ok = rect (drop.right + 6 * s, ly, in_ - half - 6 * s, line);
+	c.fill (drop, over (drop) ? 0x2A2A28 : colour::bg); c.frame (drop, colour::strong); c.text (L"From the screen", drop, 12 * s, colour::text, true, Side::middle); hit (drop, [this] { dropping = true; redraw (); });
+	c.fill (ok, colour::text); c.text (L"Done", ok, 12 * s, colour::bg, true, Side::middle); hit (ok, [this] { mix (false); }); c.frame (all, colour::strong);
 }
 void Overlay::paint (Canvas& c)
 {
@@ -389,19 +460,19 @@ bool Overlay::message (UINT m, WPARAM w, LPARAM l, LRESULT& r)
 	r = 0;
 	switch (m)
 	{
-		case WM_RBUTTONDOWN: if (phase == Phase::pick || still) close (); else again (); return true;
+		case WM_RBUTTONDOWN: if (dropping) { dropping = false; redraw (); } else if (phase == Phase::pick || still) close (); else again (); return true;
 		case WM_MBUTTONDOWN: return true;
 		case WM_MOUSEWHEEL: wheel (GET_WHEEL_DELTA_WPARAM (w) > 0 ? 1 : -1); return true;
 		case WM_KEYDOWN: key ((UINT)w, GetKeyState (VK_CONTROL) < 0, shiftDown ()); return true;
 		case WM_CHAR: if (GetKeyState (VK_CONTROL) >= 0 || GetKeyState (VK_MENU) < 0) type ((wchar_t)w); return true; // (Ctrl and Alt together type some letters)
-		case WM_LBUTTONDBLCLK: if (phase == Phase::edit && look.tool == Tool::move && !under () && in (onScreen (sel), mx, my)) { finish (Then::copy); return true; } return false;
+		case WM_LBUTTONDBLCLK: if (phase == Phase::edit && look.tool == Tool::move && !under () && !mixing && picked < 0 && in (onScreen (sel), mx, my)) { finish (Then::copy); return true; } return false;
 		case WM_ACTIVATE: if (LOWORD (w) != WA_INACTIVE) SetFocus (hwnd); return false;
 		case WM_DISPLAYCHANGE: if (hwnd) close (); return true;
 		case WM_SETCURSOR:
 			if (LOWORD (l) == HTCLIENT)
 			{
 				LPCWSTR id = IDC_CROSS;
-				if (under ()) id = IDC_ARROW;
+				if (const Hit* q = under (); q && !q->drag) id = IDC_ARROW;
 				else if (phase == Phase::edit)
 				{
 					const auto q = onScreen (sel); const float g = 9 * s, cx = (q.left + q.right) / 2, cy = (q.top + q.bottom) / 2; const bool inside = in (q, mx, my);

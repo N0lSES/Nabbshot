@@ -50,14 +50,20 @@ static void keeping ()
 {
 	wchar_t tmp[MAX_PATH + 1]; GetTempPathW (MAX_PATH, tmp); const fs::path at = fs::path (tmp) / (L"nabbshot-test-" + std::to_wstring (GetCurrentProcessId ())); std::error_code no;
 	{
-		Store s (at / L"data", at / L"shots"); const Settings plain; IS (s.set.toJson () == plain.toJson ()); s.set.keys[4] = {VK_F9, MOD_CONTROL}; s.set.kind = Kind::jpg; s.set.name = L"\u00E9 {app}"; s.set.last = {-5, 6, 70, 80}; s.keep ();
+		Store s (at / L"data", at / L"shots"); const Settings plain; IS (s.set.toJson () == plain.toJson ()); s.set.keys[4] = {VK_F9, MOD_CONTROL}; s.set.kind = Kind::jpg; s.set.name = L"\u00E9 {app}"; s.set.last = {-5, 6, 70, 80}; s.set.own = {0x123456, 0xABCDEF}; s.keep ();
 		const auto a = s.add (L"Nabbit", L"Caf\u00E9", "Area", 10, 20), b = s.add (L"Nabbit", L"Caf\u00E9", "Area", 10, 20); IS (a.file != b.file && a.id != b.id); IS (s.all ().front ().id == b.id); IS (a.file.ends_with (L".jpg"));
 		s.writing.insert (b.id); writeFile (s.at (a), encode (noise (10, 20), Kind::jpg)); s.look (); IS (s.find (a.id) && s.find (b.id)); s.writing.clear (); s.look (); IS (s.find (a.id) && !s.find (b.id)); // (one never arrived)
 		writeFile (s.folder () / L"mine.png", encode (noise (5, 5), Kind::png)); writeFile (s.folder () / L"notes.txt", {1, 2}); s.look (); IS (s.all ().size () == 2);
 	}
 	{
-		Store s (at / L"data", at / L"shots"); IS (s.set.kind == Kind::jpg && s.set.keys[4] == (Keys {VK_F9, MOD_CONTROL}) && s.set.name == L"\u00E9 {app}" && s.set.last == (Box {-5, 6, 70, 80})); IS (s.all ().size () == 2); s.look (); IS (s.all ().size () == 2);
+		Store s (at / L"data", at / L"shots"); IS (s.set.kind == Kind::jpg && s.set.keys[4] == (Keys {VK_F9, MOD_CONTROL}) && s.set.name == L"\u00E9 {app}" && s.set.last == (Box {-5, 6, 70, 80}) && s.set.own.size () == 2 && s.set.own[1] == 0xABCDEF); IS (s.all ().size () == 2); s.look (); IS (s.all ().size () == 2);
 		bool title = false; for (const auto& e : s.all ()) title = title || wide (e.title) == L"Caf\u00E9"; IS (title); const auto e = s.all ().front (); s.drop (e.id); IS (!s.find (e.id));
+	}
+	{ // Temporary copies: gone after half an hour, unless they're kept; and nothing else is ever deleted.
+		Store s (at / L"data2", at / L"shots2"); const auto t = s.add (L"App", L"", "Area", 4, 4, true), k = s.add (L"App", L"", "Area", 4, 4, true), n = s.add (L"App", L"", "Area", 4, 4); const auto d = encode (noise (4, 4), Kind::png); for (const auto& e : {t, k, n}) writeFile (s.at (e), d);
+		IS (t.file.starts_with (L"Temp Copies\\") && t.until > t.at && !n.until && s.waiting ()); s.look (); IS (s.all ().size () == 3); IS (!s.expire (Store::clock ())); const auto was = s.at (k), to = s.at (s.settle (k.id)); IS (to.parent_path () == s.folder () && s.find (k.id)->until == 0); fs::rename (was, to); s.look (); IS (s.all ().size () == 3);
+		writeFile (s.folder () / L"Temp Copies" / L"yours.png", d); { Store again (at / L"data2", at / L"shots2"); IS (again.waiting ()); again.writing.insert (t.id); IS (!again.expire (Store::clock () + 1801)); again.writing.clear (); IS (again.expire (Store::clock () + 1801) && !again.find (t.id) && !again.waiting ()); IS (!fs::exists (again.at (t), no) && fs::exists (again.at (n), no) && fs::exists (to, no) && fs::exists (again.folder () / L"Temp Copies" / L"yours.png", no)); }
+		Entry odd = n; odd.until = 5; s.change (odd); IS (!s.expire (Store::clock ()) && fs::exists (s.at (n), no)); // (a file that isn't in Temp Copies stays, whatever the list says)
 	}
 	Settings z; z.fromJson (json::parse (R"({"keys":{"area":[999,1],"window":"no","screen":[65,99],"again":[-4,2]},"kind":77,"copy":"yes","folder":"..\\up","last":[1,2,"3",4],"name":5,"tool":-3,"size":99999999999})")); IS (z.toJson () == Settings ().toJson ()); z.fromJson (json::array ());
 	writeFile (at / L"data" / L"shots.json", {'[', '{', '}', ',', '5', ']'}); writeFile (at / L"data" / L"settings.json", {'{', '"'}); { Store s (at / L"data", at / L"shots"); IS (s.all ().empty ()); IS (s.set.copy); }
@@ -82,7 +88,14 @@ static void using_ ()
 	Shot s; s.desk.image = pic; s.desk.monitors = {{{0, 0, 600, 500}, 1, true}}; s.area = {0, 0, 1000, 700}; s.id = "x"; o.setUp (s, {50, 40, 500, 350}, 1); look.tool = Tool::pix; drag (100, 90, 150, 140); draw (); IS (o.ink ().size () == 1 && std::abs (o.ink ()[0].a ().x - 100) < 1 && std::abs (o.ink ()[0].b ().y - 200) < 1); drag (560, 450, 580, 470); IS (o.area () == (Box {0, 0, 1000, 700}));
 	o.key ('S', true, false); IS (done == 2 && then == Then::save && out.w == 1000 && got.id == "x" && out.at (0, 0) == pic->at (0, 0)); o.setUp (s, {50, 40, 500, 350}, 1); o.key (VK_F3, false, false); IS (then == Then::pin && same (out, *pic));
 	// Colours and thickness: left of the box, or right of it when there's no room.
-	look.c = colour::red; look.size = 1; look.tool = Tool::line; fresh (); drag (100, 100, 400, 500); draw (); click (65, 151); IS (look.c == 0xFFD23F && o.area () == (Box {100, 100, 300, 400})); draw (); click (65, 100 + 6 + 180 + 13 + 75); IS (look.size == 2); fresh (); drag (10, 100, 300, 500); draw (); click (335, 121); IS (look.c == colour::red && !o.picking ());
+	look.c = colour::red; look.size = 1; look.tool = Tool::line; fresh (); drag (100, 100, 400, 500); draw (); click (36, 150); IS (look.c == 0xFFD23F && o.area () == (Box {100, 100, 300, 400})); draw (); click (73, 352); IS (look.size == 2); fresh (); drag (10, 100, 300, 500); draw (); click (334, 120); IS (look.c == colour::red && !o.picking ());
+	// A colour of your own: typed, dragged, and taken from the picture.
+	fresh (); drag (100, 100, 400, 500); drag (150, 150, 300, 200); draw (); click (36, 311); draw (); for (const char c : std::string ("2468ac")) o.key ((UINT)toupper (c), false, false); IS (look.c == 0x2468AC); o.key (VK_RETURN, false, false); IS (look.own == (std::vector<uint32_t> {0x2468AC}) && o.ink ().size () == 1 && o.ink ()[0].c == colour::red);
+	draw (); click (36, 311); draw (); drag (150, 300, 274, 268); draw (); IS ((look.c >> 16 & 255) + (look.c & 255) > 200 && look.own.size () == 1); { const auto was = look.c; drag (295, 300, 295, 268); draw (); IS (look.c != was && (look.c >> 16) == 255); } o.key (VK_ESCAPE, false, false); IS (look.own.size () == 2 && !o.picking ());
+	draw (); click (36, 311); draw (); click (150, 505); o.mouse (222, 333); draw (); o.press (); o.release (); IS (look.c == (pic->at (222, 333) & 0xFFFFFF)); click (390, 490); IS (look.own.size () == 3 && look.own[0] == look.c && o.ink ().size () == 1);
+	for (const uint32_t c : {0xFF2A1Fu, 0x000000u, 0xFFFFFFu, 0x123456u, 0x808080u, 0x00FF7Fu}) { float a = 0, b = 0, d2 = 0; toHsv (c, a, b, d2); const uint32_t e = fromHsv (a, b, d2); bool near_ = true; for (int k = 0; k < 24; k += 8) near_ = near_ && std::abs ((int)((c >> k) & 255) - (int)((e >> k) & 255)) <= 1; IS (near_); }
+	// Something drawn can be clicked and changed.
+	o.key ('V', false, false); click (225, 175); draw (); click (36, 150); IS (o.ink ()[0].c == 0xFFD23F); o.key ('Z', true, false); IS (o.ink ()[0].c == colour::red);
 	// Every button does something without falling over, at every size.
 	for (const float z : {1.f, 1.5f, 3.f}) for (const Box b : {Box {0, 0, 1000, 700}, Box {2, 2, 9, 9}, Box {980, 680, 20, 20}, Box {0, 0, 1000, 40}}) { Desk q = d; q.monitors = {{{0, 0, 1000, 700}, z, true}}; o.setUp (q, {}, z); drag ((float)b.x, (float)b.y, (float)b.right (), (float)b.bottom ()); draw (); for (int x = 5; x < 1000; x += 105) for (int y = 5; y < 700; y += 62) { o.mouse ((float)x, (float)y); draw (); if ((x + y) % 7 == 0) { o.press (); o.release (); } if (o.picking ()) break; } }
 }

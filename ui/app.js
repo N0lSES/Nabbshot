@@ -7,7 +7,7 @@ const make = (tag, props, ...kids) => { const e = Object.assign(document.createE
 
 let state = { shots: [], keys: [], set: {} }, on = '', kind = 'All', hearing = -1, said = 0;
 const KEYS = ['Choose an area', 'This window', 'Whole screen', 'Same area again', 'Choose an area in 3 seconds', 'Pin the last shot', 'Open your shots'];
-const AFTER = [['copy', 'Copy it'], ['save', 'Save it to the folder'], ['preview', 'Show the small preview'], ['sound', 'Play a sound']];
+const AFTER = [['copy', 'Copy it'], ['keepCopies', 'Keep copied shots for good'], ['preview', 'Show the small preview'], ['sound', 'Play a sound']];
 const CAPTURE = [['magnifier', 'Show the magnifier'], ['pointer', 'Include the mouse pointer'], ['hdr', 'Correct colours on HDR screens'], ['startup', 'Start with Windows']];
 const KINDS = [['Small', 'Exactly the same picture in about half the space.'], ['PNG', 'Opens in everything, takes about twice the space.'], ['JPG', 'Loses a little quality. Best for photos and games.']];
 
@@ -23,10 +23,11 @@ function dayName(at) {
 	return d.toLocaleDateString([], days > 0 && days < 6 ? { weekday: 'long' } : { day: 'numeric', month: 'long', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
 }
 const time = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const left = (s) => `${Math.max(1, Math.ceil((s.until - Date.now() / 1000) / 60))} min left`;
 const nameOf = (s) => s.title || s.app || (s.kind === 'Screen' ? 'Whole screen' : 'Shot');
 function seen() {
 	const words = $('find').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-	return state.shots.filter((s) => (kind === 'All' || s.kind === kind) && words.every((w) => `${nameOf(s)} ${s.app} ${s.file} ${dayName(s.at)}`.toLowerCase().includes(w)));
+	return state.shots.filter((s) => (kind === 'All' || (kind === 'Temp' ? s.until : s.kind === kind)) && words.every((w) => `${nameOf(s)} ${s.app} ${s.file} ${dayName(s.at)}`.toLowerCase().includes(w)));
 }
 const cards = new Map(); // kept from one look to the next, so the pictures don't blink
 function card(s) {
@@ -39,14 +40,14 @@ function card(s) {
 	}
 	const src = s.ready ? `shot/${encodeURIComponent(s.id)}?${s.w}x${s.h}&${s.seen || 0}` : '', img = c.querySelector('img');
 	if (img.dataset.src !== src) { img.dataset.src = src; if (src) img.src = src; }
-	c.querySelector('b').textContent = nameOf(s); c.querySelector('.small').textContent = [time(s.at), s.kind].filter(Boolean).join(' · ');
+	c.querySelector('b').textContent = nameOf(s); c.querySelector('.small').textContent = [time(s.at), s.until ? left(s) : s.kind].filter(Boolean).join(' · '); c.classList.toggle('temp', !!s.until);
 	c.classList.toggle('now', s.id === on); c.setAttribute('aria-pressed', s.id === on);
 	return c;
 }
 let shownIds = '';
 function show() {
 	const list = seen(), now = list.find((s) => s.id === on) || list[0]; on = now?.id || '';
-	$('kinds').replaceChildren(...['All', 'Area', 'Window', 'Screen'].map((k) => make('button', { textContent: k, className: k === kind ? 'on' : '', onclick: () => { kind = k; show(); } })));
+	$('kinds').replaceChildren(...['All', 'Area', 'Window', 'Screen', 'Temp'].map((k) => make('button', { textContent: k, className: k === kind ? 'on' : '', onclick: () => { kind = k; show(); } })));
 	const ids = list.map((s) => s.id).join();
 	for (const s of list) card(s);
 	if (ids !== shownIds) {
@@ -56,14 +57,15 @@ function show() {
 		for (const id of cards.keys()) if (!state.shots.some((s) => s.id === id)) cards.delete(id);
 	}
 	$('none').hidden = !!list.length;
-	$('none').textContent = state.shots.length ? 'Nothing matches. Try the app’s name, or another kind.' : `Nothing here yet. ${state.keys[0]?.set ? `Press ${state.keys[0].text}` : 'Click New shot'}, then drag a box or click a window.`;
+	$('none').textContent = state.shots.length ? kind === 'Temp' && !$('find').value ? 'No temp copies. What you copy without saving waits here for 30 minutes.' : 'Nothing matches. Try the app’s name, or another kind.' : `Nothing here yet. ${state.keys[0]?.set ? `Press ${state.keys[0].text}` : 'Click New shot'}, then drag a box or click a window.`;
 	$('side').hidden = !now;
 	if (!now) return;
 	const src = cards.get(now.id).querySelector('img').dataset.src;
 	if ($('big').dataset.src !== src) { $('big').dataset.src = src; if (src) $('big').src = src; }
 	$('name').textContent = nameOf(now);
-	const facts = [['Size', now.w ? `${now.w} × ${now.h}` : ''], ['From', now.app], ['Taken', `${dayName(now.at)}, ${time(now.at)}`], ['File', now.file]].filter((f) => f[1]);
+	const facts = [['Size', now.w ? `${now.w} × ${now.h}` : ''], ['From', now.app], ['Taken', `${dayName(now.at)}, ${time(now.at)}`], ['File', now.file], ['Kept', now.until ? `Temp copy, ${left(now)}` : '']].filter((f) => f[1]);
 	$('facts').replaceChildren(...facts.flatMap(([k, v]) => [make('dt', { textContent: k }), make('dd', { textContent: v })]));
+	$('keep').hidden = !now.until;
 	for (const b of document.querySelectorAll('aside button')) b.disabled = !now.ready;
 }
 $('big').onload = () => { const s = state.shots.find((x) => x.id === on); if (s && !s.w) { s.w = $('big').naturalWidth; s.h = $('big').naturalHeight; $('big').dataset.src = cards.get(s.id).querySelector('img').dataset.src = `shot/${encodeURIComponent(s.id)}?${s.w}x${s.h}&${s.seen || 0}`; show(); } };
@@ -137,4 +139,5 @@ host?.addEventListener('message', (e) => {
 	else if (m.t === 'copied') { clearTimeout(copied); $('copy').textContent = 'COPIED'; copied = setTimeout(() => { $('copy').textContent = 'COPY'; }, 1500); }
 	else if (m.t === 'sorry') bar(m.text, false, 5000);
 });
+setInterval(() => { if (state.shots.some((s) => s.until)) show(); }, 30000);
 tell('hello');

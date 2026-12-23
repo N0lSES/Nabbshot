@@ -32,6 +32,8 @@ A small preview comes up in the corner. Drag it into a chat or a folder, or edit
 
 Shots go in `Pictures\Nabbit\Nabbshots` as lossless WebP: exactly the same picture as a PNG, in about half the space. PNG and JPG are in Settings.
 
+What you only copy or pin waits in `Temp Copies` in there for 30 minutes, in case you want it after all, and is then deleted.
+
 ## Needs
 
 Windows 10 (2004 or later) or 11, 64-bit. Settings are in `%APPDATA%\Nabbit\Nabbshot`.

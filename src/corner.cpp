@@ -76,7 +76,7 @@ void Pin::paint (Canvas& c)
 {
 	const auto z = c.rt->GetSize (); const auto all = rect (0, 0, z.width, z.height); if (!shown) shown = c.bitmap (*image);
 	if (shown) c.rt->DrawBitmap (shown.p, &all, 1, zoom >= 2 ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, nullptr);
-	c.frame (all, colour::red, std::max (1.f, std::floor (s))); slider = {};
+	slider = {};
 	if (mx < 0 || (drag && !sliding)) return;
 	const float h = 34 * s, x = 34 * s, room = z.width - x; const bool wide = room > 210 * s; const float w = wide ? 236 * s : x; const auto bar = rect (z.width - w, 0, w, std::min (h, z.height));
 	c.fill (bar, colour::bg); c.frame (bar, colour::strong);

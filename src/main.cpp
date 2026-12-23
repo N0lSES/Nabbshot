@@ -10,19 +10,20 @@
 #include <shlobj.h>
 #include <condition_variable>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <thread>
 
 using namespace nabbshot;
 enum : UINT { TRAY = WM_APP + 1, REAP, SAVED, OPEN };
-enum : UINT_PTR { BIN = 1, SOON };
+enum : UINT_PTR { BIN = 1, SOON, TEMP };
 
 static fs::path special (REFKNOWNFOLDERID id) { PWSTR p = nullptr; fs::path r; if (SUCCEEDED (SHGetKnownFolderPath (id, 0, nullptr, &p))) r = p; CoTaskMemFree (p); return r; }
 
 class Saver // writes pictures while you get on with things, one after the other
 {
 public:
-	struct Job { Picture image; fs::path to; Kind kind; std::string id; };
+	struct Job { Picture image; fs::path to; Kind kind; std::string id; fs::path from; }; // no image: the file at from is moved. Both: what was at from isn't needed any more
 	explicit Saver (std::function<void (std::string, bool)> d) : done (std::move (d)), worker ([this] { run (); }) {}
 	~Saver () { { std::lock_guard l (lock); stop = true; } wake.notify_all (); worker.join (); }
 	void add (Job j) { { std::lock_guard l (lock); jobs.push_back (std::move (j)); } wake.notify_all (); }
@@ -33,7 +34,8 @@ private:
 		for (;;)
 		{
 			Job j; { std::unique_lock l (lock); wake.wait (l, [this] { return stop || !jobs.empty (); }); if (jobs.empty ()) break; j = std::move (jobs.front ()); jobs.pop_front (); }
-			const auto d = encode (*j.image, j.kind); done (j.id, !d.empty () && writeFile (j.to, d));
+			bool ok; if (j.image) { const auto d = encode (*j.image, j.kind); ok = !d.empty () && writeFile (j.to, d); std::error_code no; if (ok && !j.from.empty () && j.from != j.to) fs::remove (j.from, no); } else ok = MoveFileExW (j.from.c_str (), j.to.c_str (), MOVEFILE_COPY_ALLOWED) != 0;
+			done (j.id, ok);
 		}
 		CoUninitialize ();
 	}
@@ -47,7 +49,7 @@ public:
 	{
 		WNDCLASSEXW c {}; c.cbSize = sizeof c; c.lpfnWndProc = proc; c.hInstance = me; c.lpszClassName = L"NabbitNabbshot"; RegisterClassExW (&c);
 		hwnd = CreateWindowExW (0, c.lpszClassName, L"Nabbshot", 0, 0, 0, 0, 0, nullptr, nullptr, me, this); // (never shown)
-		look.tool = (Tool)store.set.tool; look.c = (uint32_t)store.set.colour; look.size = store.set.size;
+		look.own = store.set.own; look.c = (uint32_t)store.set.colour; look.size = store.set.size;
 		saver = std::make_unique<Saver> ([h = hwnd] (std::string id, bool ok) { PostMessageW (h, SAVED, ok, (LPARAM) new std::string (std::move (id))); });
 	}
 	~App () { empty (); saver.reset (); }
@@ -55,7 +57,7 @@ public:
 
 	void start (bool quiet)
 	{
-		listen (true); tray (NIM_ADD); clean ();
+		listen (true); tray (NIM_ADD); clean (); store.expire (Store::clock ()); SetTimer (hwnd, TEMP, 20000, nullptr);
 		if (!store.set.welcomed) { welcome (); quiet = false; }
 		startWithWindows ();
 		if (!quiet) pages (L"shots");
@@ -146,11 +148,11 @@ private:
 		if (w) { s.title = w->title; s.app = w->app; }
 		s.desk = std::move (d); Image i = crop (*s.desk.image, s.area); deliver (std::move (s), std::move (i), Then::copy, true);
 	}
-	Look remembered () const { Look l = look; l.magnifier = store.set.magnifier; return l; }
+	Look remembered () const { Look l = look; l.magnifier = store.set.magnifier; l.tool = Tool::move; return l; }
 	Overlay::Out overlayOut ()
 	{
 		Overlay::Out o; o.done = [this] (Shot s, Image i, Then t) { deliver (std::move (s), std::move (i), t, false); }; o.timer = [this] { timer (); }; o.copyText = [this] (std::wstring t) { nabbshot::copyText (hwnd, t); };
-		o.closed = [this] { overlay = nullptr; store.set.tool = (int)look.tool; store.set.colour = (int)look.c; store.set.size = look.size; store.keep (); back (); gone (); };
+		o.closed = [this] { overlay = nullptr; store.set.own = look.own; store.set.colour = (int)look.c; store.set.size = look.size; store.keep (); back (); gone (); };
 		return o;
 	}
 	void back () { if (webHidden) { webHidden = false; web::hide (false); } } // (Your shots steps aside for a new one)
@@ -168,10 +170,10 @@ private:
 	}
 	void deliver (Shot s, Image i, Then then, bool quick)
 	{
-		auto pic = std::make_shared<const Image> (std::move (i)); const auto& set = store.set; const bool own_ = !s.desk.monitors.empty (), changing = !s.id.empty ();
+		auto pic = std::make_shared<const Image> (std::move (i)); const auto& set = store.set; const bool own_ = !s.desk.monitors.empty ();
 		if (own_) { store.set.last = {s.area.x + s.desk.x, s.area.y + s.desk.y, s.area.w, s.area.h}; store.keep (); }
-		const bool doCopy = then == Then::copy ? !quick || set.copy : then == Then::save && set.copy, doSave = then == Then::save || changing || set.save || (quick && !set.copy);
-		const bool copied = doCopy && copy (pic); if (doSave) save (s, pic);
+		const bool doCopy = then == Then::copy ? !quick || set.copy : then == Then::save && set.copy, doSave = then == Then::save || set.keepCopies || (quick && !set.copy);
+		const bool copied = doCopy && copy (pic); save (s, pic, doSave); // (what's only copied or pinned is there for half an hour, in case)
 		if (then == Then::pin) pin (pic, s);
 		if (set.sound) MessageBeep (MB_OK);
 		closePreview (); now = std::move (s); nowImage = pic;
@@ -179,7 +181,7 @@ private:
 		const std::wstring words = doCopy && !copied ? L"Not copied: try again" : copied && doSave ? L"Copied and saved" : copied ? L"Copied" : L"Saved";
 		Preview::Out o;
 		o.edit = [this] { Shot x = std::move (now); closePreview (); edit (std::move (x)); };
-		o.save = [this] { if (now.id.empty ()) save (now, nowImage); if (preview) preview->say (L"Saved"); };
+		o.save = [this] { if (!now.id.empty ()) settle (now.id); else save (now, nowImage, true); if (preview) preview->say (L"Saved"); };
 		o.pin = [this] { pin (nowImage, now); if (preview) preview->say (L"Pinned"); };
 		o.file = [this] { SYSTEMTIME t; GetLocalTime (&t); const fs::path f = temporary () / (fileName (store.set.name, now.app, now.title, t, nowImage->w, nowImage->h) + L".png"); return writeFile (f, encode (*nowImage, Kind::png)) ? f : fs::path (); };
 		o.closed = [this] { preview = nullptr; now.desk = {}; gone (); };
@@ -187,17 +189,28 @@ private:
 	}
 	Picture onBoard; bool copying = false; bool copy (const Picture& p) { copying = true; const bool ok = copyPicture (hwnd, *p, true); copying = false; if (ok) onBoard = p; return ok; } // (what's on the clipboard is ours to give until something else is copied)
 	void closePreview () { if (Preview* p = preview) { preview = nullptr; DestroyWindow (p->hwnd); preview = nullptr; } }
-	void save (Shot& s, const Picture& pic)
+	std::map<std::string, Entry> before; // temporary copies on their way to being kept, as they were
+	void settle (const std::string& id)
 	{
-		Entry e; const Entry* had = s.id.empty () ? nullptr : store.find (s.id); Kind k = store.set.kind;
-		if (had) { e = *had; e.w = pic->w; e.h = pic->h; const auto x = store.at (e).extension ().wstring (); k = x == L".webp" ? Kind::webp : x == L".png" ? Kind::png : Kind::jpg; store.change (e); }
-		else { e = store.add (s.app, s.title, utf8 (s.kind), pic->w, pic->h); s.id = e.id; }
-		store.writing.insert (e.id); saver->add ({pic, store.at (e), k, e.id});
+		const Entry* had = store.find (id); if (!had || !had->until) return;
+		const Entry was = *had, e = store.settle (id); before[id] = was; store.writing.insert (id); saver->add ({nullptr, store.at (e), Kind::webp, id, store.at (was)});
+	}
+	void save (Shot& s, const Picture& pic, bool keep) // keep: for good, or for half an hour
+	{
+		Entry e; const Entry* had = s.id.empty () ? nullptr : store.find (s.id); Kind k = store.set.kind; fs::path from;
+		if (had)
+		{
+			from = store.at (*had); const auto x = from.extension ().wstring (); k = x == L".webp" ? Kind::webp : x == L".png" ? Kind::png : Kind::jpg;
+			if (keep) { if (had->until) before[s.id] = *had; e = store.settle (s.id); } else { store.stay (s.id); e = *store.find (s.id); }
+			e.w = pic->w; e.h = pic->h; store.change (e);
+		}
+		else { e = store.add (s.app, s.title, utf8 (s.kind), pic->w, pic->h, !keep); s.id = e.id; }
+		store.writing.insert (e.id); saver->add ({pic, store.at (e), k, e.id, from});
 	}
 	void pin (const Picture& pic, const Shot& s)
 	{
 		const Monitor m = onScreen (s); const Box at = s.desk.monitors.empty () ? Box {m.box.x + (m.box.w - pic->w) / 2, m.box.y + (m.box.h - pic->h) / 2, 0, 0} : Box {s.area.x + s.desk.x, s.area.y + s.desk.y, 0, 0};
-		Pin::Out o; o.copy = [this, pic] { copy (pic); }; o.save = [this, pic, a = s.app, t = s.title] { Shot x; x.app = a; x.title = t; x.kind = L"Area"; save (x, pic); }; o.closed = [this] { gone (); };
+		Pin::Out o; o.copy = [this, pic] { copy (pic); }; o.save = [this, pic, a = s.app, t = s.title] { Shot x; x.app = a; x.title = t; x.kind = L"Area"; save (x, pic, true); }; o.closed = [this] { gone (); };
 		auto p = std::make_unique<Pin> (pic, o); own (std::move (p))->show (at.x, at.y, m.scale);
 	}
 	void edit (Shot s) { if (overlay || !s.desk.image) return; look = remembered (); auto o = std::make_unique<Overlay> (look, overlayOut ()); overlay = own (std::move (o)); if (!overlay->change (std::move (s))) overlay = nullptr; }
@@ -222,10 +235,10 @@ private:
 	{
 		if (!web::isOpen ()) return;
 		const auto& s = store.set; json k = json::array (), l = json::array (); for (int i = 0; i < 7; i++) k.push_back ({{"text", utf8 (keysName (s.keys[i]))}, {"set", s.keys[i].vk != 0}, {"failed", failed[i]}});
-		for (const auto& e : store.all ()) if (std::find (bin.begin (), bin.end (), e.id) == bin.end ()) l.push_back ({{"id", e.id}, {"title", e.title}, {"app", e.app}, {"kind", e.kind}, {"at", e.at}, {"w", e.w}, {"h", e.h}, {"file", utf8 (fs::path (e.file).filename ().wstring ())}, {"ready", !store.writing.count (e.id)}});
+		for (const auto& e : store.all ()) if (std::find (bin.begin (), bin.end (), e.id) == bin.end ()) l.push_back ({{"id", e.id}, {"title", e.title}, {"app", e.app}, {"kind", e.kind}, {"at", e.at}, {"w", e.w}, {"h", e.h}, {"file", utf8 (fs::path (e.file).filename ().wstring ())}, {"ready", !store.writing.count (e.id)}, {"until", e.until}});
 		std::wstring f = store.folder ().wstring (); const std::wstring me = special (FOLDERID_Profile).wstring (); if (!me.empty () && f.rfind (me + L"\\", 0) == 0) f = f.substr (me.size () + 1);
 		SYSTEMTIME t; GetLocalTime (&t); const std::wstring sample = fileName (s.name, L"Nabbit", L"Charts", t, 1000, 682) + Store::ending (s.kind);
-		web::send ({{"t", "state"}, {"version", NABBSHOT_VERSION}, {"keys", k}, {"shots", l}, {"bin", bin.size ()}, {"folder", utf8 (f)}, {"sample", utf8 (sample)}, {"set", {{"copy", s.copy}, {"save", s.save}, {"preview", s.preview}, {"sound", s.sound}, {"magnifier", s.magnifier}, {"pointer", s.pointer}, {"hdr", s.hdr}, {"startup", s.startup}, {"kind", (int)s.kind}, {"name", utf8 (s.name)}}}});
+		web::send ({{"t", "state"}, {"version", NABBSHOT_VERSION}, {"keys", k}, {"shots", l}, {"bin", bin.size ()}, {"folder", utf8 (f)}, {"sample", utf8 (sample)}, {"set", {{"copy", s.copy}, {"keepCopies", s.keepCopies}, {"preview", s.preview}, {"sound", s.sound}, {"magnifier", s.magnifier}, {"pointer", s.pointer}, {"hdr", s.hdr}, {"startup", s.startup}, {"kind", (int)s.kind}, {"name", utf8 (s.name)}}}});
 	}
 	void newFolder ()
 	{
@@ -243,7 +256,7 @@ private:
 		if (t == "hello") { store.look (); state (); }
 		else if (t == "set")
 		{
-			auto& s = store.set; const std::string k = word ("key"); const std::pair<const char*, bool*> flags[] = {{"copy", &s.copy}, {"save", &s.save}, {"preview", &s.preview}, {"sound", &s.sound}, {"magnifier", &s.magnifier}, {"pointer", &s.pointer}, {"hdr", &s.hdr}, {"startup", &s.startup}};
+			auto& s = store.set; const std::string k = word ("key"); const std::pair<const char*, bool*> flags[] = {{"copy", &s.copy}, {"keepCopies", &s.keepCopies}, {"preview", &s.preview}, {"sound", &s.sound}, {"magnifier", &s.magnifier}, {"pointer", &s.pointer}, {"hdr", &s.hdr}, {"startup", &s.startup}};
 			for (const auto& [n, f] : flags) if (k == n) *f = yes ("on");
 			if (k == "kind") { const auto i = j.find ("to"); if (i != j.end () && i->is_number_unsigned () && *i < 3) s.kind = (Kind)i->get<int> (); }
 			if (k == "name") { s.name = wide (word ("to")); if (s.name.size () > 200) s.name.resize (200); }
@@ -264,6 +277,7 @@ private:
 		else if (t == "undo") { if (!bin.empty ()) bin.pop_back (); state (); }
 		else if (!e) return;
 		else if (t == "bin") { bin.push_back (id); SetTimer (hwnd, BIN, 10000, nullptr); state (); }
+		else if (t == "keep") { settle (id); state (); }
 		else if (t == "show") { PIDLIST_ABSOLUTE p = nullptr; if (SUCCEEDED (SHParseDisplayName (store.at (*e).c_str (), nullptr, &p, 0, nullptr))) { SHOpenFolderAndSelectItems (p, 0, nullptr, 0); CoTaskMemFree (p); } }
 		else if (const auto p = load (*e); !p) web::send ({{"t", "sorry"}, {"text", "That file couldn't be opened."}});
 		else if (t == "copy") web::send ({{"t", copy (p) ? "copied" : "sorry"}, {"id", id}, {"text", "Another program is using the clipboard. Try again."}});
@@ -290,11 +304,12 @@ private:
 			case REAP: std::erase_if (windows, [this] (const auto& x) { return !x->hwnd && x.get () != overlay && x.get () != preview; }); if (count && std::none_of (windows.begin (), windows.end (), [this] (const auto& x) { return x.get () == count; })) count = nullptr; return 0;
 			case SAVED:
 			{
-				const std::unique_ptr<std::string> id ((std::string*)l); store.writing.erase (*id);
-				if (!w) { store.drop (*id); if (now.id == *id) now.id.clear (); if (preview) preview->say (L"It couldn't be saved"); else tell (L"It couldn't be saved", L"Look at the folder in Nabbshot's settings."); }
+				const std::unique_ptr<std::string> id ((std::string*)l); store.writing.erase (*id); if (w) before.erase (*id);
+				if (!w && before.count (*id)) { store.change (before[*id]); tell (L"It couldn't be saved", L"It's still in Temp Copies. Look at the folder in Nabbshot's settings."); }
+				else if (!w) { store.drop (*id); if (now.id == *id) now.id.clear (); if (preview) preview->say (L"It couldn't be saved"); else tell (L"It couldn't be saved", L"Look at the folder in Nabbshot's settings."); }
 				state (); return 0;
 			}
-			case WM_TIMER: if (w == BIN) { empty (); state (); } else if (w == SOON) { KillTimer (hwnd, SOON); take (next); } return 0;
+			case WM_TIMER: if (w == BIN) { empty (); state (); } else if (w == TEMP) { if (store.waiting () && store.expire (Store::clock ())) state (); } else if (w == SOON) { KillTimer (hwnd, SOON); take (next); } return 0;
 			case WM_ENDSESSION: if (w) { empty (); store.keep (); saver.reset (); } return 0;
 			case WM_DESTROY: listen (false); if (icon.hWnd) Shell_NotifyIconW (NIM_DELETE, &icon); web::close (); store.keep (); PostQuitMessage (0); return 0;
 			default: return DefWindowProcW (hwnd, m, w, l);
@@ -315,12 +330,12 @@ static void pictures (const fs::path& to, const fs::path& desktop, float scale)
 	const auto image = std::make_shared<const Image> (decode (readFile (desktop))); if (!*image) return;
 	Desk d; d.image = image; d.monitors = {{{0, 0, image->w, image->h}, scale, true}}; d.windows = {{{70, 46, 1000, 682}, L"Charts", L"Nabbit", {{245, 100, 545, 562}, {790, 100, 280, 562}}}, {{1096, 270, 300, 396}, L"notes.txt", L"Notepad"}, {{0, 856, 1440, 44}, L"Taskbar"}}; d.front = 0;
 	Look look; Overlay o (look, {}); const auto see = [&] (const wchar_t* n) { put (n, picture (image->w, image->h, [&] (Canvas& c) { o.drawOn (c); })); }; const auto drag = [&] (float a, float b, float c, float e) { o.mouse (a, b); o.press (); o.mouse ((a + c) / 2, (b + e) / 2); o.mouse (c, e); o.release (); };
-	o.setUp (d, {10, 10, 100, 100}, scale); o.mouse (878, 308); see (L"1-choose.png"); o.wheel (-1); o.mouse (1250, 500); see (L"1-window.png");
+	look.own = {0xB4E61D, 0x7A1FA2}; o.setUp (d, {10, 10, 100, 100}, scale); o.mouse (878, 308); see (L"1-choose.png"); o.wheel (-1); o.mouse (1250, 500); see (L"1-window.png");
 	drag (250, 196, 788, 632); look.tool = Tool::mark; look.c = 0xFFD23F; drag (262, 216, 500, 216); look.tool = Tool::box; look.c = colour::red; drag (254, 280, 514, 310); look.tool = Tool::arrow; drag (610, 448, 520, 316);
 	look.tool = Tool::text; o.mouse (566, 466); o.press (); o.release (); for (const wchar_t c : std::wstring (L"new number one")) o.type (c); o.key (VK_ESCAPE, false, false);
 	look.tool = Tool::step; look.c = 0x39A0FF; o.mouse (748, 294); o.press (); o.release (); o.mouse (748, 328); o.press (); o.release (); look.tool = Tool::pix; drag (576, 347, 728, 379); look.tool = Tool::blur; drag (290, 420, 470, 450);
 	look.tool = Tool::circle; look.c = 0x3FD07A; drag (560, 520, 700, 590); look.tool = Tool::pen; look.c = 0xFFFFFF; o.mouse (590, 555); o.press (); for (int i = 0; i < 40; i++) o.mouse (590 + (float)i * 2, 555 + 12 * std::sin ((float)i / 3)); o.release ();
-	look.tool = Tool::arrow; look.c = colour::red; o.mouse (900, 800); see (L"2-draw.png");
+	look.tool = Tool::arrow; look.c = colour::red; o.mouse (900, 800); see (L"2-draw.png"); if (scale == 1) { o.mouse (180, 407); o.press (); see (L"2-colour.png"); o.key (VK_RETURN, false, false); }
 	Hidden h (image, scale); const auto shot = std::make_shared<const Image> (finished (*image, o.area (), o.ink (), h)); put (L"3-shot.png", *shot);
 	Preview p (shot, L"Copied and saved", {}); p.setUp (scale); put (L"4-preview.png", picture (p.size ().w, p.size ().h, [&] (Canvas& c) { p.drawOn (c); }));
 	Menu m ({{L"Choose an area", L"PrtSc", {}, 1}, {L"This window", L"Alt PrtSc", {}}, {L"Whole screen", L"Shift PrtSc", {}}, {L"In 3 seconds", L"", {}}, {L"Your shots", L"", {}, 2}, {L"Settings", L"", {}}, {L"Quit", L"", {}, 3}}); m.setUp (scale); put (L"5-menu.png", picture (m.size ().w, m.size ().h, [&] (Canvas& c) { m.drawOn (c); }));

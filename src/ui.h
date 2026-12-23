@@ -39,6 +39,7 @@ public:
 	void frame (D2D1_RECT_F, uint32_t rgb, float w = 1, float a = 1) const; // inside its edge
 	void text (const std::wstring&, D2D1_RECT_F, float size, uint32_t rgb = colour::text, bool bold = false, Side = Side::left, bool display = false) const;
 	float width (const std::wstring&, float size, bool bold = false, bool display = false) const;
+	void blend (D2D1_RECT_F, const std::vector<std::pair<uint32_t, float>>& to, bool down) const; // colours and how solid each is, evenly spread
 	void icon (const wchar_t* d, D2D1_RECT_F, float size, uint32_t rgb) const;
 	Com<ID2D1Bitmap> bitmap (const Image&) const;
 	Com<ID2D1Bitmap> bitmap (const Image&, Box part) const;
@@ -56,7 +57,7 @@ public:
 	void close (); // and it's gone soon after
 	void drawOn (Canvas& c) { hits.clear (); paint (c); }
 protected:
-	struct Hit { D2D1_RECT_F r; std::function<void ()> go; std::wstring tip; };
+	struct Hit { D2D1_RECT_F r; std::function<void ()> go; std::wstring tip; bool drag = false; }; // drag: down (), moved () and up () see to it
 	std::vector<Hit> hits; float mx = -1, my = -1; bool pressed = false;
 	bool create (const wchar_t* title, Box screen, DWORD ex, bool taskbar = false);
 	void hit (D2D1_RECT_F r, std::function<void ()> go, std::wstring tip = {}) { hits.push_back ({r, std::move (go), std::move (tip)}); }

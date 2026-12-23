@@ -89,6 +89,13 @@ void Canvas::icon (const wchar_t* d, D2D1_RECT_F r, float size, uint32_t c) cons
 	D2D1_MATRIX_3X2_F m {}; m._11 = m._22 = k; m._31 = std::round ((r.left + r.right - size) / 2) + was._31; m._32 = std::round ((r.top + r.bottom - size) / 2) + was._32;
 	rt->SetTransform (&m); rt->DrawGeometry (g, b.p, 1.8f); rt->SetTransform (&was);
 }
+void Canvas::blend (D2D1_RECT_F r, const std::vector<std::pair<uint32_t, float>>& to, bool down) const
+{
+	std::vector<D2D1_GRADIENT_STOP> v; for (size_t i = 0; i < to.size (); i++) v.push_back ({(float)i / (float)(to.size () - 1), {(float)((to[i].first >> 16) & 255) / 255, (float)((to[i].first >> 8) & 255) / 255, (float)(to[i].first & 255) / 255, to[i].second}});
+	Com<ID2D1GradientStopCollection> k; Com<ID2D1LinearGradientBrush> b; D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES p {{r.left, r.top}, down ? D2D1_POINT_2F {r.left, r.bottom} : D2D1_POINT_2F {r.right, r.top}};
+	if (FAILED (rt->CreateGradientStopCollection (v.data (), (UINT32)v.size (), D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP, k.put ())) || FAILED (rt->CreateLinearGradientBrush (&p, nullptr, k.p, b.put ()))) return;
+	rt->FillRectangle (&r, b.p);
+}
 Com<ID2D1Bitmap> Canvas::bitmap (const Image& i, Box b) const
 {
 	Com<ID2D1Bitmap> o; b = b.cut ({0, 0, i.w, i.h}); if (!b.w || !b.h) return o;
@@ -157,7 +164,7 @@ LRESULT CALLBACK Surface::proc (HWND h, UINT m, WPARAM w, LPARAM l)
 		case WM_LBUTTONDOWN:
 		{
 			t->mx = (float)GET_X_LPARAM (l); t->my = (float)GET_Y_LPARAM (l); t->pressed = true; t->heldAt = -1;
-			const Hit* q = t->under (); if (q) t->heldAt = (int)(q - t->hits.data ()); else { SetCapture (h); t->down (); }
+			const Hit* q = t->under (); if (q && !q->drag) t->heldAt = (int)(q - t->hits.data ()); else { SetCapture (h); t->down (); }
 			t->redraw (); return 0;
 		}
 		case WM_LBUTTONUP:

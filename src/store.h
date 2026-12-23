@@ -16,12 +16,12 @@ inline const char* const ACTIONS[] = {"area", "window", "screen", "again", "time
 struct Settings
 {
 	Keys keys[7] = {{VK_SNAPSHOT, 0}, {VK_SNAPSHOT, MOD_ALT}, {VK_SNAPSHOT, MOD_SHIFT}, {VK_SNAPSHOT, MOD_CONTROL}, {}, {}, {}};
-	bool copy = true, save = true, preview = true, sound = false, magnifier = true, pointer = false, hdr = true, startup = true, welcomed = false;
+	bool copy = true, keepCopies = false, preview = true, sound = false, magnifier = true, pointer = false, hdr = true, startup = true, welcomed = false;
 	Kind kind = Kind::webp; std::wstring folder, name = L"{app} {date} {time}";
-	int tool = 3, colour = 0xFF2A1F, size = 1; Box last;
+	int colour = 0xFF2A1F, size = 1; std::vector<uint32_t> own; Box last;
 	json toJson () const; void fromJson (const json&);
 };
-struct Entry { std::string id, title, app, kind; int64_t at = 0; int w = 0, h = 0; std::wstring file; }; // file: its name in the folder; at: seconds since 1970
+struct Entry { std::string id, title, app, kind; int64_t at = 0; int w = 0, h = 0; std::wstring file; int64_t until = 0; }; // file: its name in the folder; at: seconds since 1970; until: a temporary copy, and when it goes (0: kept)
 std::wstring fileName (const std::wstring& pattern, const std::wstring& app, const std::wstring& title, const SYSTEMTIME&, int w, int h);
 
 class Store
@@ -33,7 +33,12 @@ public:
 	fs::path at (const Entry& e) const { return fs::path (e.file).is_absolute () ? fs::path (e.file) : folder () / e.file; }
 	void keep () const; // the settings
 	// Where a new shot will go, and that it's there. The picture itself is written by the caller.
-	Entry add (const std::wstring& app, const std::wstring& title, const std::string& kind, int w, int h);
+	Entry add (const std::wstring& app, const std::wstring& title, const std::string& kind, int w, int h, bool temporary = false);
+	Entry settle (const std::string& id); // a temporary copy that's to be kept: the same, with its place among the others
+	void stay (const std::string& id); // half an hour from now
+	bool expire (int64_t now); // temporary copies whose time is up are deleted. True if there were any
+	bool waiting () const { for (const auto& e : list) if (e.until) return true; return false; }
+	static constexpr int64_t HALF_HOUR = 1800; static const wchar_t* const TEMP; static int64_t clock ();
 	void change (const Entry&);
 	const Entry* find (const std::string& id) const;
 	void drop (const std::string& id, bool keepNote = true);
@@ -43,6 +48,6 @@ public:
 	const fs::path data; std::set<std::string> writing; // (those whose files are on their way)
 private:
 	fs::path home; std::vector<Entry> list; int made = 0;
-	void keepList () const;
+	void keepList () const; std::wstring freeName (const std::wstring& name, const wchar_t* end, const std::wstring& in) const;
 };
 } // namespace nabbshot

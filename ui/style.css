@@ -37,6 +37,7 @@ input::placeholder { color: var(--muted); }
 .shot:focus-visible { outline-offset: -2px; }
 .shot b, .shot .small { display: block; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shot .small { margin-top: 2px; }
+.shot.temp .pic { outline-style: dashed; }
 #none { margin: 40px 0; color: var(--muted); max-width: 460px; line-height: 1.6; }
 aside { flex: none; width: 356px; padding: 24px; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
 .view { flex: none; height: 236px; display: flex; align-items: center; justify-content: center; background: var(--bg); }
