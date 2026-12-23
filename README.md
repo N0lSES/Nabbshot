@@ -24,7 +24,7 @@ All of these can be changed in Settings, along with a timer, pinning the last sh
 
 While choosing: **C** copies the colour under the pointer, the **wheel** picks a part of a window, and the **arrow keys** move by one pixel.
 
-While drawing: **V** move, **P** pen, **L** line, **A** arrow, **R** box, **O** circle, **H** highlighter, **T** text, **N** numbers, **B** blur, **X** pixelate. The wheel changes the thickness, **Ctrl+Z** undoes, and a right-click starts over.
+While drawing: **V** move, **P** pen, **L** line, **A** arrow, **R** box, **O** circle, **H** highlighter, **T** text, **N** numbers, **U** ruler, **B** blur, **X** pixelate, **E** eraser, **S** spotlight, **M** magnify, **K** cut out a strip. **W** copies text out of the picture, **I** hides private details, and **G** sets the shot on a backdrop. The wheel changes the thickness, **Ctrl+Z** undoes, and a right-click starts over.
 
 ## After a shot
 

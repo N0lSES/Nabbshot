@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 0.2.0
 
 - Two rows of tools, in groups.
 - Copy text: pick words out of the picture, or read an area straight to the clipboard (Text at the top, the menu by the clock, or a shortcut of your own). Windows does the reading, on your computer.
