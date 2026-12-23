@@ -1,6 +1,7 @@
 # Changelog
 
-## Next
+## 0.3.0
+
 - Recording: an area, a window (it follows if you move it) or the whole screen, with PC sound and your microphone. Rings where you click, the shortcuts you press (never what you type), zooming in where you click, pausing, and drawing while it records. The bar isn't in the video.
 - Trim it, then copy or save it as a video or a GIF, at any size or squeezed into 10 MB, 50 MB or your own limit. Set how loud the PC and the microphone are, keep them on separate tracks, or put it on your backdrop. The recording itself is kept for a day.
 - Scrolling capture: choose what scrolls, then scroll it yourself or let Nabbshot do it. Menus and bars that stay put are only in it once, and it opens for drawing when you're done.

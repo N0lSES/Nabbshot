@@ -1,6 +1,6 @@
 # Nabbshot
 
-Take a shot of your screen, draw on it, and paste it. By Nabbit, for Windows. Everything stays on your computer.
+Take a shot of your screen or record it, draw on it, and paste it. By Nabbit, for Windows. Everything stays on your computer, except words you choose to translate, and that's off until you turn it on.
 
 ![Drawing on a shot](assets/Nabbshot.png)
 
@@ -19,12 +19,19 @@ Take a shot of your screen, draw on it, and paste it. By Nabbit, for Windows. Ev
 | Alt + Print Screen | The window you're in |
 | Shift + Print Screen | The whole screen |
 | Ctrl + Print Screen | The same area as last time |
+| Ctrl + Shift + R | Record: starts and stops it |
 
-All of these can be changed in Settings, along with a timer, pinning the last shot and opening your shots.
+All of these can be changed in Settings, along with a scrolling capture, taking a colour, a timer, pinning the last shot, opening your shots, and up to six buttons of your own that do several steps with one press.
 
 While choosing: **C** copies the colour under the pointer, the **wheel** picks a part of a window, and the **arrow keys** move by one pixel.
 
 While drawing: **V** move, **P** pen, **L** line, **A** arrow, **R** box, **O** circle, **H** highlighter, **T** text, **N** numbers, **U** ruler, **B** blur, **X** pixelate, **E** eraser, **S** spotlight, **M** magnify, **K** cut out a strip. **W** copies text out of the picture, **I** hides private details, and **G** sets the shot on a backdrop. The wheel changes the thickness, **Ctrl+Z** undoes, and a right-click starts over.
+
+## Long pages and recordings
+
+**Scroll**, in the bar at the top, joins a page that's longer than the screen: scroll it yourself, or let Nabbshot do it.
+
+**Record** makes a video or GIF of an area, a window or the screen, with PC sound and your microphone. Afterwards you trim it, choose how big it may be, and copy or save it. Recordings go in `Videos\Nabbit\Nabbshots`, and the untrimmed one is kept for a day.
 
 ## After a shot
 
@@ -33,6 +40,12 @@ A small preview comes up in the corner. Drag it into a chat or a folder, or edit
 Shots go in `Pictures\Nabbit\Nabbshots` as lossless WebP: exactly the same picture as a PNG, in about half the space. PNG and JPG are in Settings.
 
 What you only copy or pin waits in `Temp Copies` in there for 30 minutes, in case you want it after all, and is then deleted.
+
+**Your shots** (in the menu by the clock) has them all: favourites, collections, search by the words in them, and comparing two.
+
+## Translating
+
+Turn it on in Settings, then press **W** on a shot and **Translate**. The words, never the picture, are sent to [MyMemory](https://mymemory.translated.net), a free service.
 
 ## Needs
 
