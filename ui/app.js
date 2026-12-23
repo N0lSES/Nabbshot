@@ -6,12 +6,12 @@ const tell = (t, more) => host?.postMessage({ t, ...more });
 const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
 let state = { shots: [], keys: [], set: {}, groups: [], buttons: [], languages: [] }, on = '', place = '', many = new Set(), kind = 'All', hearing = -1, said = 0;
-const KEYS = ['Choose an area', 'This window', 'Whole screen', 'Same area again', 'Choose an area in 3 seconds', 'Pin the last shot', 'Open your shots', 'Copy the text in an area', 'Scrolling capture', 'Take a colour'];
+const KEYS = ['Choose an area', 'This window', 'Whole screen', 'Same area again', 'Choose an area in 3 seconds', 'Pin the last shot', 'Open your shots', 'Copy the text in an area', 'Scrolling capture', 'Take a colour', 'Record an area'];
 const AFTER = [['copy', 'Copy it'], ['keepCopies', 'Keep copied shots for good'], ['preview', 'Show the small preview'], ['sound', 'Play a sound']];
 const CAPTURE = [['magnifier', 'Show the magnifier'], ['pointer', 'Include the mouse pointer'], ['hdr', 'Correct colours on HDR screens'], ['startup', 'Start with Windows'], ['words', 'Find shots by the words in them']];
 const KINDS = [['Small', 'Exactly the same picture in about half the space.'], ['PNG', 'Opens in everything, takes about twice the space.'], ['JPG', 'Loses a little quality. Best for photos and games.']];
 
-function go(page) { for (const p of ['shots', 'settings', 'buttons', 'versus']) $(p).hidden = page !== p; hear(-1); }
+function go(page) { for (const p of ['shots', 'settings', 'buttons', 'versus', 'clip']) $(p).hidden = page !== p; if (page !== 'clip') leave(); hear(-1); }
 window.nabbshotGo = go; // (the build's own check uses it)
 
 // ---------- Your shots ----------
@@ -23,11 +23,12 @@ function dayName(at) {
 	return d.toLocaleDateString([], days > 0 && days < 6 ? { weekday: 'long' } : { day: 'numeric', month: 'long', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
 }
 const time = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const left = (s) => `${Math.max(1, Math.ceil((s.until - Date.now() / 1000) / 60))} min left`;
+const left = (s) => { const m = Math.max(1, Math.ceil((s.until - Date.now() / 1000) / 60)); return m > 90 ? `${Math.round(m / 60)} h left` : `${m} min left`; };
+const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const nameOf = (s) => s.title || s.app || (s.kind === 'Screen' ? 'Whole screen' : 'Shot');
 function seen() {
 	const words = $('find').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-	return state.shots.filter((s) => (place === '' || (place === '*' ? s.star : s.groups?.includes(place.slice(1)))) && (kind === 'All' || (kind === 'Temp' ? s.until : s.kind === kind)) && words.every((w) => found[w]?.has(s.id) || `${nameOf(s)} ${s.app} ${s.file} ${dayName(s.at)}`.toLowerCase().includes(w)));
+	return state.shots.filter((s) => (place === '' || (place === '*' ? s.star : place === '!' ? s.length > 0 : s.groups?.includes(place.slice(1)))) && (kind === 'All' || (kind === 'Temp' ? s.until : kind === 'Video' ? s.length > 0 : s.kind === kind)) && words.every((w) => found[w]?.has(s.id) || `${nameOf(s)} ${s.app} ${s.file} ${dayName(s.at)}`.toLowerCase().includes(w)));
 }
 const cards = new Map(); // kept from one look to the next, so the pictures don't blink
 function card(s) {
@@ -35,7 +36,7 @@ function card(s) {
 	if (!c) {
 		const b = make('button', { className: 'shot', draggable: true }, make('span', { className: 'pic' }, make('img', { alt: '', loading: 'lazy', decoding: 'async', draggable: false })), make('b'), make('span', { className: 'small' }));
 		b.onclick = (e) => { choose(s.id, e.ctrlKey, e.shiftKey); show(); };
-		b.ondblclick = (e) => { if (!e.ctrlKey && !e.shiftKey) tell('edit', { id: s.id }); };
+		b.ondblclick = (e) => { if (e.ctrlKey || e.shiftKey) return; if (s.length) open(s.id); else tell('edit', { id: s.id }); };
 		b.ondragstart = (e) => { if (!chosen().includes(s.id)) { choose(s.id); show(); } e.dataTransfer.setData('text/plain', 'shots'); e.dataTransfer.effectAllowed = 'copy'; };
 		const star = make('button', { className: 'star' }, drawing(STAR));
 		star.onclick = () => { const now = state.shots.find((x) => x.id === s.id); tell('star', { ids: [s.id], on: !now?.star }); };
@@ -45,7 +46,7 @@ function card(s) {
 	const src = s.ready ? `shot/${encodeURIComponent(s.id)}?${s.w}x${s.h}&${s.seen || 0}` : '', img = c.querySelector('img');
 	if (img.dataset.src !== src) { img.dataset.src = src; if (src) img.src = src; }
 	const b = c.firstChild, star = c.lastChild; star.classList.toggle('lit', !!s.star); star.setAttribute('aria-pressed', !!s.star); star.setAttribute('aria-label', 'Favourite'); star.title = s.star ? 'Not a favourite any more' : 'Favourite';
-	c.querySelector('b').textContent = nameOf(s); c.querySelector('.small').textContent = [time(s.at), s.until ? left(s) : s.kind].filter(Boolean).join(' · '); b.classList.toggle('temp', !!s.until);
+	c.querySelector('b').textContent = nameOf(s); c.querySelector('.small').textContent = [time(s.at), s.length ? `${s.kind} ${clock(s.length)}` : '', s.until ? left(s) : s.length ? '' : s.kind].filter(Boolean).join(' · '); b.classList.toggle('temp', !!s.until);
 	const yes = chosen().includes(s.id); b.classList.toggle('now', yes); b.setAttribute('aria-pressed', yes);
 	return c;
 }
@@ -72,7 +73,7 @@ function places() {
 		return b;
 	};
 	if (place[0] === '#' && !state.groups.includes(place.slice(1))) place = '';
-	$('placelist').replaceChildren(row('', 'Everything', state.shots.length), row('*', 'Favourites', state.shots.filter((s) => s.star).length), make('hr'), ...state.groups.map((g) => row(`#${g}`, g, state.shots.filter((s) => s.groups?.includes(g)).length)));
+	$('placelist').replaceChildren(row('', 'Everything', state.shots.length), row('*', 'Favourites', state.shots.filter((s) => s.star).length), row('!', 'Recordings', state.shots.filter((s) => s.length > 0).length), make('hr'), ...state.groups.map((g) => row(`#${g}`, g, state.shots.filter((s) => s.groups?.includes(g)).length)));
 	$('placehead').hidden = place[0] !== '#'; if (document.activeElement !== $('placeto')) $('placeto').value = place.slice(1);
 }
 $('newplace').onsubmit = (e) => { e.preventDefault(); const name = $('placename').value.trim(); if (!name) return; $('placename').value = ''; tell('group', { name, ids: [] }); };
@@ -83,6 +84,64 @@ function tags() {
 	const ids = chosen(), list = state.shots.filter((s) => ids.includes(s.id)); $('into').hidden = !ids.length;
 	$('tags').replaceChildren(...(state.groups.length ? state.groups.map((g) => { const all = list.length > 0 && list.every((s) => s.groups?.includes(g)); return make('button', { textContent: g, className: all ? 'on' : '', onclick: () => tell('place', { ids, name: g, on: !all }) }); }) : [make('p', { className: 'quiet', textContent: 'Make one on the left, then put shots in it here or by dragging.' })]));
 }
+
+// ---------- A recording: trimming it, and what it's saved as ----------
+let clip = null, a = 0, b = 0, asGif = false, fit = 10, ownFit = false, busy = false, wantAt = -1; const FITS = [[10, '10 MB'], [50, '50 MB'], [-1, 'Your own'], [0, 'Any size']];
+const film = $('film'), sounds = { pc: new Audio(), mic: new Audio() }, fine = (t) => `${clock(t)}.${Math.floor((t % 1) * 10)}`;
+function open(id) { go('clip'); tell('clip', { id }); }
+function leave() { if (!clip) return; stopFilm(); film.removeAttribute('src'); film.load(); for (const s of Object.values(sounds)) { s.removeAttribute('src'); s.load(); } $('gif').removeAttribute('src'); clip = null; tell('leave'); }
+function playing() { return !film.paused; }
+function stopFilm() { film.pause(); for (const s of Object.values(sounds)) s.pause(); }
+function playFilm() { if (film.currentTime < a - .02 || film.currentTime >= b - .05) film.currentTime = a; for (const [k, s] of Object.entries(sounds)) if (clip[k]) { s.currentTime = film.currentTime; s.play().catch(() => {}); } film.play().catch(() => {}); }
+function seek(t) { t = Math.min(clip.length, Math.max(0, t)); film.currentTime = t; for (const [k, s] of Object.entries(sounds)) if (clip[k]) s.currentTime = t; needle(t); }
+function needle(t = film.currentTime) { if (!clip) return; $('needle').style.left = `${(t / clip.length) * 100}%`; $('now').textContent = fine(t); $('play').textContent = playing() ? 'Pause' : 'Play'; }
+function beat() { if (!clip) return; if (playing() && film.currentTime >= b) { stopFilm(); seek(b); } for (const [k, s] of Object.entries(sounds)) if (clip[k] && playing() && Math.abs(s.currentTime - film.currentTime) > .12) s.currentTime = film.currentTime; needle(); if (playing()) requestAnimationFrame(beat); }
+film.onplay = () => requestAnimationFrame(beat); film.onpause = film.onseeked = () => needle(); film.onended = () => { stopFilm(); needle(); };
+film.onerror = () => { if (clip && film.getAttribute('src')) bar('It can’t be played here, but it can still be saved.', false, 6000); };
+$('play').onclick = () => (playing() ? stopFilm() : playFilm());
+function kept() {
+	const pc = (t) => `${(t / clip.length) * 100}%`; $('offa').style.width = pc(a); $('offb').style.width = pc(clip.length - b); $('kepts').style.left = pc(a); $('kepts').style.right = pc(clip.length - b); $('ga').style.left = pc(a); $('gb').style.left = pc(b);
+	const whole = a < .02 && b > clip.length - .02; $('kept').textContent = whole ? `of ${fine(clip.length)}` : `keeping ${fine(b - a)} of ${fine(clip.length)}`;
+}
+function ends(x, y, show) { a = Math.max(0, Math.min(x, clip.length - .1)); b = Math.min(clip.length, Math.max(y, a + .1)); kept(); if (show !== undefined) { stopFilm(); seek(show ? b : a); } }
+for (const [id, end] of [['ga', 0], ['gb', 1]]) {
+	$(id).onpointerdown = (e) => { $(id).setPointerCapture(e.pointerId); e.stopPropagation(); };
+	$(id).onpointermove = (e) => { if (!(e.buttons & 1) || !clip) return; const r = $('strip').getBoundingClientRect(), t = ((e.clientX - r.left) / r.width) * clip.length; if (end) ends(a, Math.max(t, a + .1), 1); else ends(Math.min(t, b - .1), b, 0); };
+	$(id).onkeydown = (e) => { const d = { ArrowLeft: -.1, ArrowRight: .1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); if (end) ends(a, b + d, 1); else ends(a + d, b, 0); };
+}
+$('strip').onpointerdown = $('strip').onpointermove = (e) => { if (!(e.buttons & 1) || !clip || e.target.className === 'grab') return; const r = $('strip').getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * clip.length); };
+async function frames(id) { // small pictures along the strip
+	const c = $('frames'), r = c.getBoundingClientRect(), k = devicePixelRatio, g = c.getContext('2d'); c.width = r.width * k; c.height = r.height * k; const h = c.height, w = Math.max(20, (h * clip.w) / clip.h), n = Math.min(24, Math.ceil(c.width / w)), v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = clip.url;
+	try { for (let i = 0; i < n && clip?.id === id; i++) { await new Promise((ok, no) => { v.onseeked = ok; v.onerror = no; v.currentTime = (clip.length * (i + .5)) / n; setTimeout(no, 4000); }); const x = (c.width / n) * i, ww = c.width / n, s = Math.max(ww / v.videoWidth, h / v.videoHeight), sw = ww / s, sh = h / s; g.drawImage(v, (v.videoWidth - sw) / 2, (v.videoHeight - sh) / 2, sw, sh, x, 0, ww - 2 * k, h); } } catch { /* the strip stays plain */ } v.removeAttribute('src'); v.load();
+}
+function showClip(m) {
+	stopFilm(); clip = m; a = 0; b = m.length; busy = false; asGif = m.asGif; fit = m.fit; ownFit = !FITS.some(([n]) => n === fit); if (ownFit) $('mb').value = fit;
+	$('cliptitle').textContent = `${m.title || m.app || 'Recording'} · ${dayName(m.at)}, ${time(m.at)}`; $('gif').hidden = !m.gif; film.hidden = m.gif; for (const id of ['playing', 'strip', 'keyhelp', 'making2']) $(id).hidden = m.gif;
+	if (m.gif) { $('gif').src = m.url; return; }
+	film.src = m.url; for (const [k, s] of Object.entries(sounds)) { if (m[k]) s.src = m[k]; else s.removeAttribute('src'); } kept(); needle(0); loud(); options(); frames(m.id);
+}
+function loud() { const pc = $('vpc').value / 100, mic = $('vmic').value / 100; sounds.pc.volume = pc; sounds.mic.volume = mic; film.volume = pc; }
+$('vpc').oninput = $('vmic').oninput = loud;
+function options() {
+	const pick = (name, on, onclick) => make('button', { textContent: name, className: on ? 'on' : '', onclick, disabled: busy });
+	$('as').replaceChildren(pick('Video', !asGif, () => { asGif = false; options(); }), pick('GIF', asGif, () => { asGif = true; options(); }));
+	$('fits').replaceChildren(...FITS.map(([n, name]) => pick(name, n < 0 ? ownFit : !ownFit && fit === n, () => { ownFit = n < 0; if (n >= 0) fit = n; else { fit = +$('mb').value || 25; $('mb').value = fit; } options(); if (n < 0) $('mb').select(); }))); $('own').hidden = !ownFit;
+	const long = b - a, whole = a < .02 && b > clip.length - .02 && !$('set').checked;
+	$('aboutclip').textContent = asGif ? `No sound, and bigger than a video of the same thing. Best under 10 seconds.${long > 20 ? ' This one is long for a GIF.' : ''}` : fit === 0 ? whole ? 'As recorded, exactly the same picture.' : 'As good as it was recorded.' : `Picks the best quality that stays under ${fit} MB.`;
+	const saved = !clip.draft; $('sound').hidden = asGif; $('lpc').hidden = !clip.pc && !saved; $('lpc').firstChild.data = saved ? 'Loudness' : 'PC'; $('lmic').hidden = !clip.mic; $('lapart').hidden = !(clip.pc && clip.mic); if (!clip.pc && !clip.mic && !saved) $('sound').hidden = true;
+	$('progress').hidden = !busy; $('clipcopy').hidden = $('clipsave').hidden = busy; $('set').disabled = busy; $('draft').textContent = clip.draft ? 'The recording itself is kept for a day after this, so you can come back for more.' : '';
+}
+$('mb').oninput = () => { fit = Math.min(5000, Math.max(1, +$('mb').value || 25)); options(); }; $('set').onchange = options;
+function produce(then) { if (!clip || busy) return; stopFilm(); busy = true; $('progress').querySelector('i').style.width = '0'; options(); tell('make', { id: clip.id, then, a, b, gif: asGif, fit, pc: $('vpc').value / 100, mic: $('vmic').value / 100, apart: $('apart').checked, set: $('set').checked }); }
+$('clipcopy').onclick = () => produce('copy'); $('clipsave').onclick = () => produce('save'); $('unmake').onclick = () => tell('unmake'); $('trim').onclick = () => open(on);
+function clipKeys(e) {
+	if ($('clip').hidden || !clip) return false; if (e.key === 'Escape') { go('shots'); return true; } if (clip.gif || document.activeElement === $('mb')) return true;
+	const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (e.key === ' ' && document.activeElement?.type !== 'checkbox') { e.preventDefault(); if (!e.repeat) $('play').click(); } else if (step && document.activeElement?.type !== 'range') { e.preventDefault(); stopFilm(); seek(film.currentTime + step * (e.shiftKey ? 1 : 1 / 30)); } else if (e.key === 'i') ends(film.currentTime, b); else if (e.key === 'o') ends(a, film.currentTime); else if (e.ctrlKey && e.key === 'c') produce('copy'); else if (e.ctrlKey && e.key === 's') { e.preventDefault(); produce('save'); } return true;
+}
+addEventListener('keyup', (e) => { if (e.key === ' ' && !$('clip').hidden && document.activeElement?.tagName === 'BUTTON') e.preventDefault(); });
+
+window.nabbshotTry = (id) => { open(id); setTimeout(() => { ends(1, 3); seek(2); }, 4000); }; // (the build's check: does it play here?)
+window.nabbshotTried = () => ({ length: film.duration, at: film.currentTime, wide: film.videoWidth, ready: film.readyState, wrong: film.error?.message || '', sound: sounds.pc.duration });
 
 // ---------- Comparing two ----------
 let way = 'Slider', pair = [];
@@ -110,7 +169,7 @@ let shownIds = '';
 function show() {
 	places(); const list = seen(); for (const id of many) if (!list.some((s) => s.id === id)) many.delete(id);
 	const now = list.find((s) => s.id === on) || list[0]; on = now?.id || ''; const several = many.size > 1;
-	$('kinds').replaceChildren(...['All', 'Area', 'Window', 'Screen', 'Long', 'Temp'].map((k) => make('button', { textContent: k, className: k === kind ? 'on' : '', onclick: () => { kind = k; show(); } })));
+	$('kinds').replaceChildren(...['All', 'Area', 'Window', 'Screen', 'Long', 'Video', 'Temp'].map((k) => make('button', { textContent: k, className: k === kind ? 'on' : '', onclick: () => { kind = k; show(); } })));
 	const ids = list.map((s) => s.id).join();
 	for (const s of list) card(s);
 	if (ids !== shownIds) {
@@ -120,15 +179,16 @@ function show() {
 		for (const id of cards.keys()) if (!state.shots.some((s) => s.id === id)) cards.delete(id);
 	}
 	$('none').hidden = !!list.length;
-	$('none').textContent = state.shots.length ? kind === 'Temp' && !$('find').value ? 'No temp copies. What you copy without saving waits here for 30 minutes.' : place && !$('find').value && kind === 'All' ? place === '*' ? 'No favourites yet. The star on a shot puts it here.' : 'Nothing in here yet. Drag shots onto its name.' : 'Nothing matches. Try the app’s name, or another kind.' : `Nothing here yet. ${state.keys[0]?.set ? `Press ${state.keys[0].text}` : 'Click New shot'}, then drag a box or click a window.`;
-	$('side').hidden = !now; $('one').hidden = several; $('several').hidden = !several; $('two').hidden = many.size !== 2; $('count').textContent = `${many.size} shots chosen`; tags();
+	$('none').textContent = state.shots.length ? kind === 'Temp' && !$('find').value ? 'No temp copies. What you copy without saving waits here for 30 minutes.' : place && !$('find').value && kind === 'All' ? place === '*' ? 'No favourites yet. The star on a shot puts it here.' : place === '!' ? 'No recordings yet. Press NEW SHOT, then Record.' : 'Nothing in here yet. Drag shots onto its name.' : 'Nothing matches. Try the app’s name, or another kind.' : `Nothing here yet. ${state.keys[0]?.set ? `Press ${state.keys[0].text}` : 'Click New shot'}, then drag a box or click a window.`;
+	$('side').hidden = !now; $('one').hidden = several; $('several').hidden = !several; $('two').hidden = many.size !== 2 || list.some((s) => many.has(s.id) && s.length); $('count').textContent = `${many.size} shots chosen`; tags();
 	if (!now) return;
 	const src = cards.get(now.id).querySelector('img').dataset.src;
 	if ($('big').dataset.src !== src) { $('big').dataset.src = src; if (src) $('big').src = src; }
 	$('name').textContent = nameOf(now);
-	const facts = [['Size', now.w ? `${now.w} × ${now.h}` : ''], ['From', now.app], ['Taken', `${dayName(now.at)}, ${time(now.at)}`], ['File', now.file], ['Kept', now.until ? `Temp copy, ${left(now)}` : '']].filter((f) => f[1]);
+	const facts = [['Size', now.w ? `${now.w} × ${now.h}` : ''], ['From', now.app], ['Taken', `${dayName(now.at)}, ${time(now.at)}`], ['File', now.file], ['Length', now.length ? clock(now.length) : ''], ['Kept', now.until ? `${now.draft ? 'Not saved yet' : 'Temp copy'}, ${left(now)}` : '']].filter((f) => f[1]);
 	$('facts').replaceChildren(...facts.flatMap(([k, v]) => [make('dt', { textContent: k }), make('dd', { textContent: v })]));
-	$('keep').hidden = !now.until;
+	$('keep').hidden = !now.until || now.draft; $('copy').hidden = !!now.draft; $('trim').hidden = !now.length || now.kind === 'GIF'; $('trim').className = now.draft ? 'red wide' : '';
+	for (const d of ['edit', 'pin', 'text', 'png']) document.querySelector(`[data-do=${d}]`).hidden = !!now.length;
 	for (const b of document.querySelectorAll('#one button')) b.disabled = !now.ready;
 }
 $('big').onload = () => { const s = state.shots.find((x) => x.id === on); if (s && !s.w) { s.w = $('big').naturalWidth; s.h = $('big').naturalHeight; $('big').dataset.src = cards.get(s.id).querySelector('img').dataset.src = `shot/${encodeURIComponent(s.id)}?${s.w}x${s.h}&${s.seen || 0}`; show(); } };
@@ -190,7 +250,7 @@ function settings() {
 	$('tongue').hidden = !s.translate; if ($('language').length !== state.languages.length) $('language').replaceChildren(...state.languages.map(([value, textContent]) => make('option', { value, textContent }))); $('language').value = s.language;
 	$('kind').replaceChildren(...KINDS.map(([name], i) => make('button', { textContent: name, className: s.kind === i ? 'on' : '', onclick: () => tell('set', { key: 'kind', to: i }) })));
 	$('about').replaceChildren(KINDS[s.kind]?.[1] || '', make('br'), `Looks like: ${state.sample || ''}`, make('br'), 'You can use {app}, {title}, {date}, {time}, {width} and {height}.');
-	$('folder').textContent = state.folder || ''; $('folder').title = 'Choose another folder';
+	$('films').textContent = state.films ? `Recordings go in ${state.films}.` : ''; $('folder').textContent = state.folder || ''; $('folder').title = 'Choose another folder';
 	if (document.activeElement !== $('pattern')) $('pattern').value = s.name ?? '';
 	$('version').textContent = `Nabbshot ${state.version || ''}. ${s.translate ? 'Everything but the words you translate stays on this computer.' : 'Everything stays on this computer.'}`;
 }
@@ -215,6 +275,7 @@ function heard(e) {
 addEventListener('keyup', heard, true);
 addEventListener('keydown', (e) => {
 	if (heard(e)) return;
+	if (clipKeys(e)) return;
 	if (!$('versus').hidden && e.key === 'Escape') { go('shots'); return; }
 	if ($('shots').hidden || ['placename', 'placeto'].includes(document.activeElement?.id)) return;
 	const typing = document.activeElement === $('find');
@@ -237,6 +298,9 @@ host?.addEventListener('message', (e) => {
 	const m = e.data;
 	if (m.t === 'page') go(m.page);
 	else if (m.t === 'state') { const was = new Map(state.shots.map((s) => [s.id, s])); state = m; for (const s of m.shots) { const o = was.get(s.id); s.seen = (o?.seen || 0) + (o && !o.ready && s.ready ? 1 : 0); if (!s.w && o?.w) { s.w = o.w; s.h = o.h; } } show(); settings(); buttons(); bin(); }
+	else if (m.t === 'clip') { go('clip'); showClip(m); }
+	else if (m.t === 'making') $('progress').querySelector('i').style.width = `${m.part * 100}%`;
+	else if (m.t === 'made') { busy = false; if (clip) options(); if (m.text) bar(m.text, false, 5000); }
 	else if (m.t === 'found') { found = Object.fromEntries(Object.entries(m.by).map(([w, ids]) => [w, new Set(ids)])); show(); }
 	else if (m.t === 'copied') { clearTimeout(copied); $('copy').textContent = 'COPIED'; copied = setTimeout(() => { $('copy').textContent = 'COPY'; }, 1500); }
 	else if (m.t === 'sorry') bar(m.text, false, 5000);

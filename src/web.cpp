@@ -5,6 +5,7 @@ namespace nabbshot::web
 void open (Host, const std::wstring&) {}
 void send (const json&) {}
 bool isOpen () { return false; }
+std::string folder (const fs::path&) { return ""; }
 HWND window () { return nullptr; }
 void hide (bool) {}
 void close () {}
@@ -45,14 +46,14 @@ static HRESULT serve (ICoreWebView2WebResourceRequestedEventArgs* a)
 		type = x == L".html" ? L"text/html; charset=utf-8" : x == L".css" ? L"text/css; charset=utf-8" : x == L".js" ? L"text/javascript; charset=utf-8" : L"font/ttf";
 	}
 	if (!body) env->CreateWebResourceResponse (nullptr, 404, L"Not found", L"", &reply);
-	else env->CreateWebResourceResponse (body.Get (), 200, L"OK", (L"Content-Type: " + type + L"\nCache-Control: no-store\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'").c_str (), &reply);
+	else env->CreateWebResourceResponse (body.Get (), 200, L"OK", (L"Content-Type: " + type + L"\nCache-Control: no-store\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://*.nabbit; media-src https://*.nabbit; font-src 'self'").c_str (), &reply);
 	return a->put_Response (reply.Get ());
 }
 static void nextShot ()
 {
-	static const wchar_t* const DO[] = {L"nabbshotGo('shots')", L"nabbshotGo('settings')"};
-	if (shot >= 2) { const auto d = shotsDone; shotsDone = nullptr; if (d) d (0); return; }
-	view->ExecuteScript (DO[shot], nullptr); SetTimer (win, 2, 1500, nullptr);
+	static const wchar_t* const DO[] = {L"nabbshotGo('shots')", L"nabbshotGo('settings')", L"nabbshotTry('r1')"};
+	if (shot >= 3) { const auto d = shotsDone; shotsDone = nullptr; if (d) d (0); return; }
+	view->ExecuteScript (DO[shot], nullptr); SetTimer (win, 2, shot == 2 ? 6000 : 1500, nullptr);
 }
 static HRESULT ready (HRESULT hr, ICoreWebView2Controller* c)
 {
@@ -91,7 +92,7 @@ static LRESULT CALLBACK proc (HWND h, UINT m, WPARAM w, LPARAM l)
 		case WM_TIMER:
 			if (w == 2)
 			{
-				KillTimer (h, 2); ComPtr<IStream> s; SHCreateStreamOnFileEx ((shots / (L"web" + std::to_wstring (shot) + L".png")).c_str (), STGM_CREATE | STGM_WRITE, FILE_ATTRIBUTE_NORMAL, TRUE, nullptr, &s);
+				KillTimer (h, 2); if (shot == 2) view->ExecuteScript (L"nabbshotTried()", Callback<ICoreWebView2ExecuteScriptCompletedHandler> ([] (HRESULT, LPCWSTR t) -> HRESULT { const auto s = utf8 (t ? t : L""); writeFile (shots / L"clip.txt", {s.begin (), s.end ()}); return S_OK; }).Get ()); ComPtr<IStream> s; SHCreateStreamOnFileEx ((shots / (L"web" + std::to_wstring (shot) + L".png")).c_str (), STGM_CREATE | STGM_WRITE, FILE_ATTRIBUTE_NORMAL, TRUE, nullptr, &s);
 				view->CapturePreview (COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, s.Get (), Callback<ICoreWebView2CapturePreviewCompletedHandler> ([s] (HRESULT) -> HRESULT { s->Commit (STGC_DEFAULT); shot++; nextShot (); return S_OK; }).Get ());
 			}
 			return 0;
@@ -122,6 +123,11 @@ void open (Host o, const std::wstring& p)
 }
 void send (const json& j) { if (view) view->PostWebMessageAsJson (wide (j.dump (-1, ' ', false, json::error_handler_t::replace)).c_str ()); }
 bool isOpen () { return win != nullptr; }
+std::string folder (const fs::path& p)
+{
+	static int n = 0; static std::wstring had; ComPtr<ICoreWebView2_3> v; if (!view || FAILED (view.As (&v))) return ""; if (!had.empty ()) v->ClearVirtualHostNameToFolderMapping (had.c_str ());
+	had = L"clip" + std::to_wstring (++n % 8) + L".nabbit"; v->SetVirtualHostNameToFolderMapping (had.c_str (), p.c_str (), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS); return "https://" + utf8 (had) + "/";
+}
 HWND window () { return win; }
 void hide (bool h) { if (win) ShowWindow (win, h ? SW_HIDE : SW_SHOW); }
 void close () { if (win) DestroyWindow (win); }

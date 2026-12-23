@@ -30,6 +30,7 @@
 			<button id="keep" data-do="keep" class="tall" hidden>Save it for good</button>
 			<div class="acts">
 				<button data-do="edit">Edit</button>
+				<button id="trim">Trim and save</button>
 				<button data-do="pin">Pin on top</button>
 				<button data-do="text">Copy its text</button>
 				<button data-do="png">Save as PNG</button>
@@ -56,6 +57,39 @@
 	</header>
 	<div id="stage"><div id="pair"><img id="older" alt="Before" draggable="false"><img id="newer" alt="After" draggable="false"><i id="edge"></i><b class="tag">Before</b><b class="tag right">After</b></div></div>
 	<footer><input id="slide" type="range" min="0" max="100" value="50" aria-label="How much of each"><span id="said" class="quiet"></span></footer>
+</main>
+<main id="clip" hidden>
+	<header>
+		<h1>RECORDING</h1>
+		<span id="cliptitle" class="quiet"></span>
+		<span class="space"></span>
+		<button data-go="shots">Back to your shots</button>
+	</header>
+	<div class="split">
+		<section id="cutting">
+			<div id="screen"><video id="film" playsinline></video><img id="gif" alt="" hidden></div>
+			<div class="row middle" id="playing"><button id="play">Play</button><b id="now"></b><span id="kept" class="quiet"></span></div>
+			<div id="strip"><canvas id="frames"></canvas><i id="offa"></i><i id="offb"></i><div id="kepts"></div><i id="needle"></i><button class="grab" id="ga" aria-label="Start"></button><button class="grab" id="gb" aria-label="End"></button></div>
+			<p id="keyhelp" class="quiet">Drag the red ends to trim. Space plays, the arrows go a frame at a time, and I and O set the start and the end here.</p>
+		</section>
+		<aside id="making2">
+			<h3>Save as</h3><div id="as" class="pick wide2"></div>
+			<h3>Fit into</h3><div id="fits" class="fits"></div>
+			<div id="own" hidden><input id="mb" type="number" min="1" max="5000" aria-label="Size in megabytes"> MB</div>
+			<p id="aboutclip" class="quiet"></p>
+			<div id="sound"><h3>Sound</h3>
+				<label id="lpc">PC<input id="vpc" type="range" min="0" max="100" value="100"></label>
+				<label id="lmic">Mic<input id="vmic" type="range" min="0" max="100" value="100"></label>
+				<label id="lapart" class="check"><input id="apart" type="checkbox"> Keep them on separate tracks, for editing</label>
+			</div>
+			<label class="check"><input id="set" type="checkbox"> Put it on your backdrop</label>
+			<span class="space"></span>
+			<div id="progress" hidden><div><i></i></div><button id="unmake">Stop</button></div>
+			<button id="clipcopy" class="red tall">COPY</button>
+			<button id="clipsave" class="tall">Save</button>
+			<p id="draft" class="quiet"></p>
+		</aside>
+	</div>
 </main>
 <main id="buttons" hidden>
 	<header>
@@ -88,6 +122,7 @@
 			<div id="after"></div>
 			<h2>Saving</h2>
 			<div class="line"><span>Folder</span><span class="row"><button id="folder"></button><button id="open">Open</button></span></div>
+			<p class="quiet" id="films"></p>
 			<div class="line"><span>Keep shots as</span><div id="kind" class="pick"></div></div>
 			<div class="line"><label for="pattern">File name</label><input id="pattern" spellcheck="false" maxlength="200"></div>
 			<p id="about" class="quiet"></p>

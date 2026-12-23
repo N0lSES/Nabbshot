@@ -1,5 +1,7 @@
 #include "net.h"
 #include "clip.h"
+#include "bar.h"
+#include "record.h"
 #include "image.h"
 #include "scroll.h"
 #include "grab.h"
@@ -221,6 +223,28 @@ static void clips ()
 	r = go (L"b.gif", [&] (Make& m) { m.gif = true; m.b = 1.5; m.most = 0.05; }); const Image g = decode (readFile (dir / L"b.gif")); IS (g.w >= 120 && size (L"b.gif") <= 50000); go (L"again.mp4", [&] (Make& m) { m.from = dir / L"whole.mp4"; m.a = 0.5; }); IS (clipInfo (dir / L"again.mp4").sounds == 1);
 	stop = true; IS (!go (L"never.mp4", [&] (Make& m) { m.a = 1; }) && !size (L"never.mp4"));
 }
+static void recording ()
+{
+	const auto held = [] (std::initializer_list<int> v) { return [v = std::vector<int> (v)] (int k) { return std::find (v.begin (), v.end (), k) != v.end (); }; };
+	IS (keysDown (held ({VK_CONTROL, 'K'}), 'K') == L"Ctrl + K" && keysDown (held ({VK_CONTROL, VK_SHIFT, 'S'}), 'S') == L"Ctrl + Shift + S" && keysDown (held ({VK_F5}), VK_F5) == L"F5" && keysDown (held ({VK_LWIN, 'D'}), 'D') == L"Win + D");
+	IS (keysDown (held ({'K'}), 'K').empty () && keysDown (held ({VK_SHIFT, 'K'}), 'K').empty () && keysDown (held ({VK_CONTROL}), VK_CONTROL).empty () && keysDown (held ({VK_CONTROL, VK_MENU, VK_RMENU, 'Q'}), 'Q').empty () && keysDown (held ({VK_RETURN}), VK_RETURN).empty ()); // never what's typed
+	{ Zooming z; double t = 0; const auto go = [&] (double to, double x, double y) { bool m = false; for (; t < to; t += 0.0167) m = z.step (t, 0.0167, x, y, 1000, 600); return m; }; IS (!go (0.5, 100, 100) && z.z == 1); z.click (t, 900, 550); go (1.8, 900, 550); IS (z.z > 1.98 && z.x > 700 && z.x <= 750 && z.y <= 450); go (6, 900, 550); IS (z.z == 1 && std::abs (z.x - 500) < 1); }
+	IS (Recorder::fitting ({-20, 10, 333, 201}, {0, 0, 1920, 1080}) == Box ({0, 10, 312, 200})); IS (Recorder::fitting ({1900, 1070, 5, 5}, {0, 0, 1920, 1080}) == Box ({1760, 960, 160, 120}));
+	const auto dir = fs::temp_directory_path () / L"NabbshotTests" / L"rec"; std::error_code no; fs::remove_all (dir, no);
+	const HWND h = CreateWindowExW (WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP | WS_VISIBLE, 100, 100, 320, 200, nullptr, nullptr, nullptr, nullptr); const auto colour = [&] (COLORREF c) { HDC d = GetDC (h); RECT r {0, 0, 320, 200}; const HBRUSH b = CreateSolidBrush (c); FillRect (d, &r, b); DeleteObject (b); ReleaseDC (h, d); GdiFlush (); }; const auto wait = [&] (int ms, COLORREF c) { const auto e = GetTickCount64 () + (ULONGLONG)ms; while (GetTickCount64 () < e) { MSG m; while (PeekMessageW (&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW (&m); colour (c); Sleep (15); } };
+	SetCursorPos (400, 280); wait (300, RGB (255, 42, 31)); Recording set; set.mic = true; set.fps = 30; Recorder r ({100, 100, 320, 200}, set, dir); const auto t0 = GetTickCount64 (); while (!r.seconds () && !r.over () && GetTickCount64 () < t0 + 5000) wait (10, RGB (255, 42, 31)); wait (1000, RGB (255, 42, 31)); r.pause (true); const double at = r.seconds (); wait (600, RGB (255, 255, 0)); IS (r.seconds () == at); r.pause (false); wait (1000, RGB (57, 160, 255)); const Taken k = r.stop ();
+	DestroyWindow (h); printf ("recorded: %d x %d, %.2f s, sound %d, mic %d, %ls\n", k.w, k.h, k.length, !k.pc.empty (), !k.mic.empty (), k.problem.c_str ()); if (!k) return;
+	const auto c = clipInfo (k.video); IS (k.w == 320 && k.h == 200 && c.w == 320 && c.h == 200 && k.length > 1.7 && k.length < 2.5 && std::abs (c.length - k.length) < 0.15); const auto like = [] (uint32_t a, uint32_t b) { int d = 0; for (int i = 0; i < 24; i += 8) d += std::abs ((int)((a >> i) & 255) - (int)((b >> i) & 255)); return d < 45; };
+	const Image a = frameAt (k.video, 0.6), b = frameAt (k.video, k.length - 0.2); printf ("  %06X then %06X\n", a ? a.at (150, 100) & 0xFFFFFF : 0, b ? b.at (150, 100) & 0xFFFFFF : 0); IS (a && like (a.at (150, 100), 0xFF2A1F) && b && like (b.at (150, 100), 0x39A0FF)); IS (k.look && like (k.look.at (20, 20), 0xFF2A1F)); if (!k.pc.empty ()) IS (std::abs ((double)soundOf (k.pc).size () / 96000 - k.length) < 0.35);
+}
+static void bars () // the whole way, with real windows: count down, record, draw, stop
+{
+	const auto dir = fs::temp_directory_path () / L"NabbshotTests" / L"bar"; std::error_code no; fs::remove_all (dir, no); Taken got; std::wstring sorry; bool shut = false; Recording set; set.mic = true; Bar::Out o; o.done = [&] (Taken t) { got = std::move (t); }; o.sorry = [&] (std::wstring t) { sorry = t; }; o.closed = [&] { shut = true; };
+	Bar b ({200, 150, 400, 300}, nullptr, set, 0x3FD07A, L"", dir, o); if (!b.show ()) return; const auto pump = [&] (int ms, const std::function<bool ()>& until = {}) { const auto e = GetTickCount64 () + (ULONGLONG)ms; while (GetTickCount64 () < e && !(until && until ())) { MSG m; while (PeekMessageW (&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage (&m); DispatchMessageW (&m); } Sleep (5); } };
+	pump (200); b.press (); pump (6000, [&] { return b.rolling (); }); IS (b.rolling ()); pump (1500); Pen p; if (p.show ({200, 150, 400, 300}, 0x3FD07A, 12)) { SendMessageW (p.hwnd, WM_LBUTTONDOWN, 0, MAKELPARAM (50, 100)); SendMessageW (p.hwnd, WM_MOUSEMOVE, 0, MAKELPARAM (350, 100)); SendMessageW (p.hwnd, WM_LBUTTONUP, 0, MAKELPARAM (350, 100)); IS (p.any); } pump (1000); b.press (); pump (1000, [&] { return shut; }); IS (shut && !b.rolling ()); p.gone ();
+	printf ("the bar: %d x %d, %.2f s, %ls\n", got.w, got.h, got.length, sorry.c_str ()); if (!got) { IS (!sorry.empty ()); return; } const Image i = frameAt (got.video, got.length - 0.3); const uint32_t c = i ? i.at (200, 100) & 0xFFFFFF : 0; printf ("  drawn: %06X\n", c); IS (std::abs ((int)((c >> 8) & 255) - 0xD0) < 30 && std::abs ((int)(c >> 16) - 0x3F) < 40);
+	const Image e = frameAt (got.video, 0.5); bool red = false; for (int x = 0; e && x < e.w; x++) red = red || (e.at (x, 0) & 0xFFFFFF) == 0xFF2A1F; IS (!red);
+}
 static void desk ()
 {
 	const Desk d = grab (true, true); IS (d.image && d.image->w >= 640 && d.image->h >= 480 && !d.monitors.empty ()); bool solid = true; for (const auto p : d.image->px) solid = solid && p >> 24 == 255; IS (solid);
@@ -231,7 +255,7 @@ static void desk ()
 }
 int wmain ()
 {
-	setvbuf (stdout, nullptr, _IONBF, 0); OleInitialize (nullptr); IS (Ui::get ().fonts); const std::pair<const char*, void (*) ()> all[] = {{"files", files}, {"hiding", hiding}, {"changing", changing}, {"setting", setting}, {"reading", reading}, {"colours", colours}, {"names", names}, {"keeping", keeping}, {"using", using_}, {"longer", longer}, {"languages", languages}, {"choosing", choosing}, {"clips", clips}, {"desk", desk}};
+	setvbuf (stdout, nullptr, _IONBF, 0); OleInitialize (nullptr); IS (Ui::get ().fonts); const std::pair<const char*, void (*) ()> all[] = {{"files", files}, {"hiding", hiding}, {"changing", changing}, {"setting", setting}, {"reading", reading}, {"colours", colours}, {"names", names}, {"keeping", keeping}, {"using", using_}, {"longer", longer}, {"languages", languages}, {"choosing", choosing}, {"clips", clips}, {"recording", recording}, {"bars", bars}, {"desk", desk}};
 	for (const auto& [n, f] : all) { printf ("%s\n", n); f (); }
 	printf ("%d checks, %d wrong\n", count, bad); return bad != 0;
 }

@@ -23,7 +23,7 @@ jobs:
           foreach ($scale in '1', '2') {
             $p = Start-Process build/Release/Nabbshot.exe -ArgumentList '--check', "$pwd\look$scale", "$pwd\tests\desktop.png", $scale -PassThru
             if (-not $p.WaitForExit(90000)) { $p.Kill(); throw 'Nabbshot did not finish' }
-            "exit code $($p.ExitCode)"; Get-Content "look$scale/why.txt" -ErrorAction SilentlyContinue
+            "exit code $($p.ExitCode)"; Get-Content "look$scale/why.txt" -ErrorAction SilentlyContinue; "the clip page: $(Get-Content "look$scale/clip.txt" -ErrorAction SilentlyContinue)"
             if ($p.ExitCode -ne 0) { Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error'} -MaxEvents 1 -ErrorAction SilentlyContinue | Format-List Message; throw 'It stopped' }
             if ((Get-ChildItem "look$scale/*.png" | Get-FileHash | Select-Object -Unique Hash).Count -lt 9) { throw 'Its screens are missing' }
           }

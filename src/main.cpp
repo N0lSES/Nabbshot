@@ -1,4 +1,5 @@
 // Nabbshot: sits by the clock and waits for its shortcuts. Everything stays on this computer.
+#include "bar.h"
 #include "corner.h"
 #include "grab.h"
 #include "overlay.h"
@@ -18,8 +19,8 @@
 #include <thread>
 
 using namespace nabbshot;
-enum : UINT { TRAY = WM_APP + 1, REAP, SAVED, OPEN, WORDS, WORDS2, STEP, HIDE, TEXT_ };
-enum : UINT_PTR { BIN = 1, SOON, TEMP, ROLL };
+enum : UINT { TRAY = WM_APP + 1, REAP, SAVED, OPEN, WORDS, WORDS2, STEP, HIDE, TEXT_, MADE };
+enum : UINT_PTR { BIN = 1, SOON, TEMP, ROLL, PART };
 
 static fs::path special (REFKNOWNFOLDERID id) { PWSTR p = nullptr; fs::path r; if (SUCCEEDED (SHGetKnownFolderPath (id, 0, nullptr, &p))) r = p; CoTaskMemFree (p); return r; }
 
@@ -48,19 +49,20 @@ private:
 class App
 {
 public:
-	App (HINSTANCE me, fs::path data, fs::path pictures, fs::path cachePath) : store (std::move (data), std::move (pictures)), cache (std::move (cachePath))
+	App (HINSTANCE me, fs::path data, fs::path pictures, fs::path cachePath, fs::path movies) : store (std::move (data), std::move (pictures)), videos (std::move (movies)), cache (std::move (cachePath))
 	{
+		store.drafts = cache / L"Recordings";
 		WNDCLASSEXW c {}; c.cbSize = sizeof c; c.lpfnWndProc = proc; c.hInstance = me; c.lpszClassName = L"NabbitNabbshot"; RegisterClassExW (&c);
 		hwnd = CreateWindowExW (0, c.lpszClassName, L"Nabbshot", 0, 0, 0, 0, 0, nullptr, nullptr, me, this); // (never shown)
 		look.own = store.set.own; look.drop = store.set.drop; look.looks = store.set.looks; look.c = (uint32_t)store.set.colour; look.size = store.set.size; look.taken = store.set.taken; look.format = store.set.format;
 		saver = std::make_unique<Saver> ([h = hwnd] (std::string id, bool ok) { PostMessageW (h, SAVED, ok, (LPARAM) new std::string (std::move (id))); });
 	}
-	~App () { empty (); saver.reset (); Reader::stop (); }
+	~App () { job.reset (); empty (); saver.reset (); Reader::stop (); }
 	HWND hwnd = nullptr; Store store; bool testing = false;
 
 	void start (bool quiet)
 	{
-		listen (true); tray (NIM_ADD); clean (); store.expire (Store::clock ()); SetTimer (hwnd, TEMP, 20000, nullptr);
+		listen (true); tray (NIM_ADD); clean (); store.expire (Store::clock ()); { std::error_code no; for (fs::directory_iterator i (thumbs (), no), end; !no && i != end; i.increment (no)) if (i->path ().extension () == L".jpg" && !store.find (utf8 (i->path ().stem ().wstring ()))) { std::error_code x; fs::remove (i->path (), x); } } SetTimer (hwnd, TEMP, 20000, nullptr);
 		if (!store.set.welcomed) { welcome (); quiet = false; }
 		startWithWindows ();
 		if (!quiet) pages (L"shots");
@@ -68,7 +70,7 @@ public:
 	void pages (const wchar_t* p)
 	{
 		web::Host h; h.cache = cache; h.heard = [this] (const json& j) { heard (j); };
-		h.picture = [this] (const std::string& id, std::wstring& type) { const Entry* e = store.find (id); if (!e) return std::vector<uint8_t> (); const auto x = store.at (*e).extension ().wstring (); type = x == L".webp" ? L"image/webp" : x == L".png" ? L"image/png" : L"image/jpeg"; return readFile (store.at (*e)); };
+		h.picture = [this] (const std::string& id, std::wstring& type) { const Entry* e = store.find (id); if (!e) return std::vector<uint8_t> (); if (e->clip ()) { type = L"image/jpeg"; return readFile (thumbs () / (wide (id) + L".jpg")); } const auto x = store.at (*e).extension ().wstring (); type = x == L".webp" ? L"image/webp" : x == L".png" ? L"image/png" : L"image/jpeg"; return readFile (store.at (*e)); };
 		web::open (h, p);
 	}
 
@@ -99,7 +101,7 @@ private:
 	{
 		const auto k = [this] (int i) { return keysShort (store.set.keys[i]); }; std::vector<Menu::Row> r {{L"Choose an area", k (0), [this] { soon (0); }, 1}, {L"This window", k (1), [this] { soon (1); }}, {L"Whole screen", k (2), [this] { soon (2); }}, {L"Copy text", k (7), [this] { soon (7); }}};
 		if (store.set.last.w > 0) r.push_back ({L"Same area again", k (3), [this] { soon (3); }});
-		r.push_back ({L"Scrolling capture", k (8), [this] { soon (8); }}); r.push_back ({L"Take a colour", k (9), [this] { soon (9); }});
+		r.push_back ({L"Record", k (10), [this] { soon (10); }}); r.push_back ({L"Scrolling capture", k (8), [this] { soon (8); }}); r.push_back ({L"Take a colour", k (9), [this] { soon (9); }});
 		r.push_back ({L"In 3 seconds", k (4), [this] { timer (); }}); for (size_t i = 0; i < store.set.buttons.size (); i++) { const auto& b = store.set.buttons[i]; r.push_back ({b.name.empty () ? L"Your button" : b.name, keysShort (b.keys), [this, i] { soon (100 + (int)i); }, i ? 0 : 2}); }
 		r.push_back ({L"Your shots", k (6), [this] { pages (L"shots"); }, 2}); r.push_back ({L"Settings", L"", [this] { pages (L"settings"); }}); r.push_back ({L"Quit", L"", [this] { DestroyWindow (hwnd); }, 3});
 		auto m = std::make_unique<Menu> (r); auto* p = own (std::move (m)); p->show (); gone ();
@@ -140,13 +142,14 @@ private:
 	void take (int what)
 	{
 		if (scroller) { scroller->finish (); return; } // (again: that's enough of it)
-		if (overlay) { if (what == 0) overlay->close (); return; } // (pressed again: never mind)
+		if (overlay) { if (what == 0 || (what == 10 && overlay->recording ())) overlay->close (); return; } // (pressed again: never mind)
+		if (bar) { if (what == 10) bar->press (); else if (bar->rolling () && what != 4 && what != 6) { if (what == 0 || what >= 7) choose (what == 7 ? For::text : what == 9 ? For::colour : For::shot, overlayOut ()); else { Shot s = straight (what > 3 ? 2 : what); Image i = crop (*s.desk.image, s.area); deliver (std::move (s), std::move (i), Then::copy, true); } } return; } // (shots can still be taken while it records)
 		if (run) return;
 		if (what >= 100) { start (what - 100); return; }
 		if (what == 4) { timer (); return; }
-		if (what == 5) { if (nowImage) pin (nowImage, now); else if (!store.all ().empty ()) pinEntry (store.all ().front ()); return; }
+		if (what == 5) { if (nowImage) pin (nowImage, now); else for (const auto& e : store.all ()) if (!e.clip ()) { pinEntry (e); break; } return; }
 		if (what == 6) { pages (L"shots"); return; }
-		if (what == 0 || what >= 7 || (what == 3 && store.set.last.w < 1)) { choose (what == 7 ? For::text : what == 8 ? For::scroll : what == 9 ? For::colour : For::shot, overlayOut ()); return; }
+		if (what == 0 || what >= 7 || (what == 3 && store.set.last.w < 1)) { choose (what == 7 ? For::text : what == 8 ? For::scroll : what == 9 ? For::colour : what == 10 ? For::record : For::shot, overlayOut ()); return; }
 		Shot s = straight (what); Image i = crop (*s.desk.image, s.area); if (look.drop.always) i = onto (i, s);
 		deliver (std::move (s), std::move (i), Then::copy, true);
 	}
@@ -177,10 +180,56 @@ private:
 	Scroller* scroller = nullptr; Shot rolling;
 	void roll ()
 	{
-		KillTimer (hwnd, ROLL); if (scroller || overlay) return; Shot s = std::move (rolling); const Box a {s.area.x + s.desk.x, s.area.y + s.desk.y, s.area.w, s.area.h}; store.set.last = a; store.keep ();
+		KillTimer (hwnd, ROLL); if (scroller || overlay || bar) return; Shot s = std::move (rolling); rolling = {}; if (record) { record = false; film (std::move (s)); return; } const Box a {s.area.x + s.desk.x, s.area.y + s.desk.y, s.area.w, s.area.h}; store.set.last = a; store.keep ();
 		Scroller::Out o; o.closed = [this] { scroller = nullptr; if (!overlay) back (); gone (); };
 		o.done = [this, app = s.app, title = s.title] (Image i) { scroller = nullptr; auto p = std::make_shared<const Image> (std::move (i)); Shot x; x.kind = L"Long"; x.app = app; x.title = title; x.desk.image = p; x.area = {0, 0, p->w, p->h}; save (x, p, false); state (); edit (std::move (x)); }; // (it's there for half an hour whatever happens next)
 		scroller = own (std::make_unique<Scroller> (a, o)); if (!scroller->show ()) { scroller = nullptr; back (); }
+	}
+
+	// ---------- Recording ----------
+	Bar* bar = nullptr; bool record = false; fs::path videos; // where finished ones go
+	void film (Shot s)
+	{
+		const Box a {s.area.x + s.desk.x, s.area.y + s.desk.y, s.area.w, s.area.h}; HWND follow = nullptr; if (s.kind == L"Window") if (const Window* w = s.desk.windowAt (s.area.x + s.area.w / 2, s.area.y + s.area.h / 2)) follow = w->h;
+		Bar::Out o; o.closed = [this] { bar = nullptr; store.keep (); if (!overlay) back (); gone (); }; o.sorry = [this] (std::wstring t) { tell (L"It wasn't recorded", t); };
+		o.done = [this, app = s.app, title = s.title] (Taken t)
+		{
+			Entry e; e.title = utf8 (title); e.app = utf8 (app); e.kind = "Video"; e.w = t.w; e.h = t.h; e.length = t.length; e.file = t.video.wstring (); e.id = t.video.parent_path ().filename ().string (); e.until = Store::clock () + Store::HALF_HOUR * 48; thumb (e.id, t.look); store.hold (e); if (!t.problem.empty ()) tell (L"The recording stopped", t.problem); webHidden = false; web::hide (false); opened = e.id; pages (L"clip"); state (); showClip ();
+		};
+		bar = own (std::make_unique<Bar> (a, follow, store.set.record, look.c, store.set.keys[10].vk && !failed[10] ? keysName (store.set.keys[10]) : L"", store.drafts / (L"r" + std::to_wstring (Store::clock ())), o)); if (!bar->show ()) { bar = nullptr; back (); }
+	}
+	fs::path thumbs () const { return cache / L"Looks"; }
+	void thumb (const std::string& id, const Image& i) const { if (!i) return; std::error_code no; fs::create_directories (thumbs (), no); const int w = std::min (i.w, 960); writeFile (thumbs () / (wide (id) + L".jpg"), encode (w == i.w ? i : resized (i, w, std::max (1, i.h * w / i.w)), Kind::jpg)); }
+	void testClip (const fs::path& d) { Entry e; e.id = "r1"; e.kind = "Video"; e.app = "Nabbit"; e.title = "Charts"; e.w = 1000; e.h = 682; e.length = 4; e.file = (d / L"video.mp4").wstring (); e.until = Store::clock () + Store::HALF_HOUR * 48; thumb (e.id, frameAt (e.file, 1)); store.hold (e); }
+	std::string opened; // the recording on the trim page
+	void showClip ()
+	{
+		const Entry* e = store.find (opened); if (!e || !e->clip () || !web::isOpen ()) return; const fs::path f = store.at (*e), d = f.parent_path (); std::error_code no; const bool draft = store.isDraft (*e), gif = e->kind == "GIF"; const std::string base = web::folder (d);
+		const auto url = [&] (const fs::path& p) { return fs::exists (p, no) && fs::file_size (p, no) > 44 ? json (base + escaped (utf8 (p.filename ().wstring ()))) : json (); };
+		web::send ({{"t", "clip"}, {"id", e->id}, {"url", url (f)}, {"pc", draft ? url (d / L"pc.wav") : json ()}, {"mic", draft ? url (d / L"mic.wav") : json ()}, {"draft", draft}, {"gif", gif}, {"length", e->length}, {"w", e->w}, {"h", e->h}, {"size", (int64_t)fs::file_size (f, no)}, {"title", e->title}, {"app", e->app}, {"at", e->at}, {"fit", store.set.fit}, {"asGif", store.set.gif}});
+	}
+	// Making the finished one, somewhere else, while the page shows how far it is
+	struct Job { Make make; Entry entry; std::string then; std::atomic<float> part {0}; std::atomic<bool> stop {false}; bool ok = false; std::wstring problem; Image look; std::thread thread; ~Job () { stop = true; if (thread.joinable ()) thread.join (); } }; std::unique_ptr<Job> job;
+	void makeClip (const Entry& from, const json& j)
+	{
+		if (job) return; job = std::make_unique<Job> (); Job& k = *job; const auto num = [&] (const char* n, double d) { const auto i = j.find (n); return i != j.end () && i->is_number () ? i->get<double> () : d; }; const auto yes = [&] (const char* n) { const auto i = j.find (n); return i != j.end () && i->is_boolean () && i->get<bool> (); };
+		k.then = j.value ("then", json ()) == "copy" ? "copy" : "save"; Make& m = k.make; m.from = store.at (from); const fs::path d = m.from.parent_path (); std::error_code no; if (store.isDraft (from)) { for (auto [p, n] : {std::pair {&m.pc, L"pc.wav"}, {&m.mic, L"mic.wav"}}) if (fs::exists (d / n, no)) *p = d / n; }
+		m.a = num ("a", 0); m.b = num ("b", 0); m.gif = yes ("gif"); m.apart = yes ("apart"); m.most = std::clamp (num ("fit", 0), 0.0, 5000.0); m.pcLoud = (float)std::clamp (num ("pc", 1), 0.0, 2.0); m.micLoud = (float)std::clamp (num ("mic", 1), 0.0, 2.0); m.set = yes ("set"); m.drop = store.set.drop; m.drop.two = m.drop.always = false;
+		if (m.set) { const auto get = [] (const std::wstring& f, bool clear) { Picture p; if (!f.empty ()) { p = std::make_shared<const Image> (decode (readFile (f), clear)); if (!*p) p = {}; } return p; }; if (m.drop.fill == Backdrop::own) m.beside.picture = get (m.drop.picture, false); m.beside.logo = get (m.drop.logo, true); }
+		store.set.fit = (int)m.most; store.set.gif = m.gif; store.keep (); Entry e; e.title = from.title; e.app = from.app; e.kind = m.gif ? "GIF" : "Video"; e.w = from.w; e.h = from.h; e.length = std::max (0.05, (m.b > 0 ? m.b : from.length) - m.a); if (k.then == "copy") e.until = Store::clock () + Store::HALF_HOUR; else { e.star = from.star; e.groups = from.groups; }
+		k.entry = store.addClip (e, k.then == "copy" ? videos / Store::TEMP : videos, m.gif ? L".gif" : L".mp4"); m.to = k.entry.file; fs::create_directories (m.to.parent_path (), no);
+		k.thread = std::thread ([&k, h = hwnd] { CoInitializeEx (nullptr, COINIT_MULTITHREADED); k.ok = make (k.make, k.part, k.stop, k.problem); if (k.ok) { k.look = k.make.gif ? decode (readFile (k.make.to)) : frameAt (k.make.to, 0); if (!k.make.gif) { const auto c = clipInfo (k.make.to); if (c) { k.entry.w = c.w; k.entry.h = c.h; k.entry.length = c.length; } } else { k.entry.w = k.look.w; k.entry.h = k.look.h; } } CoUninitialize (); PostMessageW (h, MADE, 0, 0); }); SetTimer (hwnd, PART, 200, nullptr);
+	}
+	void made ()
+	{
+		KillTimer (hwnd, PART); if (!job) return; const auto k = std::move (job); if (k->thread.joinable ()) k->thread.join (); std::error_code no; if (!k->ok) { fs::remove (k->make.to, no); web::send ({{"t", "made"}, {"ok", false}, {"text", utf8 (k->stop ? L"" : k->problem)}}); return; }
+		thumb (k->entry.id, k->look); store.hold (k->entry); const bool copied = k->then == "copy" && copyFile (k->make.to); const double mb = (double)fs::file_size (k->make.to, no) / 1e6; wchar_t t[80]; swprintf (t, 80, mb < 10 ? L"%.1f MB" : L"%.0f MB", mb);
+		web::send ({{"t", "made"}, {"ok", true}, {"id", k->entry.id}, {"text", utf8 (k->then == "copy" ? copied ? std::wstring (L"Copied, ") + t + L". Paste it anywhere." : L"Another program is using the clipboard. Try again." : std::wstring (L"Saved, ") + t)}}); state ();
+	}
+	bool copyFile (const fs::path& f) // as if it was copied in its folder
+	{
+		const std::wstring p = f.wstring () + std::wstring (2, L'\0'); const HGLOBAL g = GlobalAlloc (GMEM_MOVEABLE, sizeof (DROPFILES) + p.size () * 2); if (!g) return false; auto* d = (DROPFILES*)GlobalLock (g); *d = {}; d->pFiles = sizeof (DROPFILES); d->fWide = TRUE; memcpy (d + 1, p.data (), p.size () * 2); GlobalUnlock (g);
+		for (int i = 0; i < 8; i++) { if (OpenClipboard (hwnd)) { EmptyClipboard (); const bool ok = SetClipboardData (CF_HDROP, g) != nullptr; CloseClipboard (); if (!ok) GlobalFree (g); return ok; } Sleep (30); } GlobalFree (g); return false;
 	}
 
 	// ---------- Your own buttons ----------
@@ -240,12 +289,12 @@ private:
 		Overlay::Out o; o.done = [this] (Shot s, Image i, Then t) { deliver (std::move (s), std::move (i), t, false); }; o.timer = [this] { timer (); }; o.copyText = [this] (std::wstring t) { nabbshot::copyText (hwnd, t); };
 		o.openLink = [] (std::wstring t) { if (isLink (t)) ShellExecuteW (nullptr, L"open", t.c_str (), nullptr, nullptr, SW_SHOWNORMAL); }; o.earlier = [this] (const std::string& id) { return earlier (id); };
 		o.words = [this] (std::wstring t) { auto n = std::make_unique<Note> (L"Text copied", t); own (std::move (n))->show (); };
-		o.colour = [this] (std::wstring t) { auto n = std::make_unique<Note> (L"Colour copied", t); own (std::move (n))->show (); }; o.part = [this] (Shot s) { rolling = std::move (s); SetTimer (hwnd, ROLL, 180, nullptr); }; // (once this is off the screen)
+		o.colour = [this] (std::wstring t) { auto n = std::make_unique<Note> (L"Colour copied", t); own (std::move (n))->show (); }; o.part = [this] (Shot s) { rolling = std::move (s); record = overlay && overlay->recording (); SetTimer (hwnd, ROLL, 180, nullptr); }; // (once this is off the screen)
 		o.closed = [this] { overlay = nullptr; store.set.taken = look.taken; store.set.format = look.format; store.set.own = look.own; store.set.drop = look.drop; store.set.looks = look.looks; store.set.colour = (int)look.c; store.set.size = look.size; store.keep (); if (!rolling.desk.image && !scroller && !(run && run->went)) back (); gone (); };
 		return o;
 	}
 	void back () { if (webHidden) { webHidden = false; web::hide (false); } } // (Your shots steps aside for a new one)
-	Picture earlier (const std::string& notThis) const { for (const auto& e : store.all ()) if (e.id != notThis && !store.writing.count (e.id) && std::find (bin.begin (), bin.end (), e.id) == bin.end ()) if (auto p = load (e)) return p; return {}; }
+	Picture earlier (const std::string& notThis) const { for (const auto& e : store.all ()) if (e.id != notThis && !e.clip () && !store.writing.count (e.id) && std::find (bin.begin (), bin.end (), e.id) == bin.end ()) if (auto p = load (e)) return p; return {}; }
 	void timer ()
 	{
 		if (count || overlay) return;
@@ -315,10 +364,10 @@ private:
 	std::set<std::string> asked; bool able = true;
 	void read (const Entry& e) // when there's nothing better to do
 	{
-		if (!store.set.words || !able || testing || e.until || store.known (e.id) || !asked.insert (e.id).second) return;
+		if (!store.set.words || !able || testing || e.until || e.clip () || store.known (e.id) || !asked.insert (e.id).second) return;
 		Reader::get ().ask ({nullptr, {}, true, false, [h = hwnd, id = e.id] (Reading r) { auto* p = new std::pair<std::string, std::wstring> (id, r.able ? textOf (r.words, 0, r.words.size (), true) : L""); if (!PostMessageW (h, WORDS, r.able, (LPARAM)p)) delete p; }, [f = store.at (e)] { return std::make_shared<const Image> (decode (readFile (f))); }}, false);
 	}
-	void readAll () { int n = 0; for (const auto& e : store.all ()) if (!store.writing.count (e.id) && !store.known (e.id) && n++ < 300) read (e); }
+	void readAll () { int n = 0; for (const auto& e : store.all ()) if (!e.clip () && !store.writing.count (e.id) && !store.known (e.id) && n++ < 300) read (e); }
 
 	// ---------- Your shots and Settings ----------
 	Picture load (const Entry& e) const { auto i = std::make_shared<const Image> (decode (readFile (store.at (e)))); return *i ? i : nullptr; }
@@ -329,7 +378,7 @@ private:
 		KillTimer (hwnd, BIN);
 		for (const auto& id : bin) if (const Entry* e = store.find (id))
 		{
-			std::wstring f = store.at (*e).wstring (); f.push_back (0); SHFILEOPSTRUCTW o {}; o.hwnd = web::window (); o.wFunc = FO_DELETE; o.pFrom = f.c_str (); o.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_WANTNUKEWARNING;
+			std::wstring f = (store.isDraft (*e) ? store.at (*e).parent_path () : store.at (*e)).wstring (); f.push_back (0); SHFILEOPSTRUCTW o {}; o.hwnd = web::window (); o.wFunc = FO_DELETE; o.pFrom = f.c_str (); o.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_WANTNUKEWARNING;
 			if (!SHFileOperationW (&o) && !o.fAnyOperationsAborted) store.drop (id);
 		}
 		bin.clear ();
@@ -338,10 +387,11 @@ private:
 	{
 		if (!web::isOpen ()) return;
 		const auto& s = store.set; json k = json::array (), l = json::array (), b = json::array (), lang = json::array (); for (size_t i = 0; i < s.buttons.size (); i++) { const auto& x = s.buttons[i]; b.push_back ({{"name", utf8 (x.name)}, {"text", utf8 (keysName (x.keys))}, {"set", x.keys.vk != 0}, {"failed", failed2[i]}, {"what", x.what}}); } for (const auto& [c, n] : LANGUAGES) lang.push_back ({c, utf8 (n)}); for (int i = 0; i < KEYS; i++) k.push_back ({{"text", utf8 (keysName (s.keys[i]))}, {"set", s.keys[i].vk != 0}, {"failed", failed[i]}});
-		for (const auto& e : store.all ()) if (std::find (bin.begin (), bin.end (), e.id) == bin.end ()) l.push_back ({{"id", e.id}, {"title", e.title}, {"app", e.app}, {"kind", e.kind}, {"at", e.at}, {"w", e.w}, {"h", e.h}, {"file", utf8 (fs::path (e.file).filename ().wstring ())}, {"ready", !store.writing.count (e.id)}, {"until", e.until}, {"star", e.star}, {"groups", e.groups}});
+		for (const auto& e : store.all ()) if (std::find (bin.begin (), bin.end (), e.id) == bin.end ()) l.push_back ({{"id", e.id}, {"title", e.title}, {"app", e.app}, {"kind", e.kind}, {"at", e.at}, {"w", e.w}, {"h", e.h}, {"file", utf8 (fs::path (e.file).filename ().wstring ())}, {"ready", !store.writing.count (e.id)}, {"until", e.until}, {"star", e.star}, {"groups", e.groups}, {"length", e.length}, {"draft", store.isDraft (e)}});
 		std::wstring f = store.folder ().wstring (); const std::wstring me = special (FOLDERID_Profile).wstring (); if (!me.empty () && f.rfind (me + L"\\", 0) == 0) f = f.substr (me.size () + 1);
+		std::wstring g = videos.wstring (); if (!me.empty () && g.rfind (me + L"\\", 0) == 0) g = g.substr (me.size () + 1);
 		SYSTEMTIME t; GetLocalTime (&t); const std::wstring sample = fileName (s.name, L"Nabbit", L"Charts", t, 1000, 682) + Store::ending (s.kind);
-		web::send ({{"t", "state"}, {"version", NABBSHOT_VERSION}, {"keys", k}, {"buttons", b}, {"groups", s.groups}, {"languages", lang}, {"shots", l}, {"bin", bin.size ()}, {"folder", utf8 (f)}, {"sample", utf8 (sample)}, {"set", {{"copy", s.copy}, {"keepCopies", s.keepCopies}, {"preview", s.preview}, {"sound", s.sound}, {"magnifier", s.magnifier}, {"pointer", s.pointer}, {"hdr", s.hdr}, {"startup", s.startup}, {"words", s.words}, {"translate", s.translate}, {"language", s.language}, {"kind", (int)s.kind}, {"name", utf8 (s.name)}}}});
+		web::send ({{"t", "state"}, {"version", NABBSHOT_VERSION}, {"keys", k}, {"buttons", b}, {"groups", s.groups}, {"languages", lang}, {"shots", l}, {"bin", bin.size ()}, {"folder", utf8 (f)}, {"films", utf8 (g)}, {"sample", utf8 (sample)}, {"set", {{"copy", s.copy}, {"keepCopies", s.keepCopies}, {"preview", s.preview}, {"sound", s.sound}, {"magnifier", s.magnifier}, {"pointer", s.pointer}, {"hdr", s.hdr}, {"startup", s.startup}, {"words", s.words}, {"translate", s.translate}, {"language", s.language}, {"kind", (int)s.kind}, {"name", utf8 (s.name)}}}});
 	}
 	void newFolder ()
 	{
@@ -352,13 +402,13 @@ private:
 		store.set.folder = to.wstring (); store.keep (); store.look ();
 	}
 	std::vector<std::string> those (const json& j) const { std::vector<std::string> v; if (const auto q = j.find ("ids"); q != j.end () && q->is_array ()) for (const auto& x : *q) if (x.is_string () && store.find (x.get<std::string> ())) v.push_back (x.get<std::string> ()); return v; }
-	void place (const json& j, const std::string& name, bool on) { if (std::find (store.set.groups.begin (), store.set.groups.end (), name) == store.set.groups.end ()) return; for (const auto& x : those (j)) { store.place (x, name, on); if (on) settle (x); } } // (what's put somewhere is kept)
+	void place (const json& j, const std::string& name, bool on) { if (std::find (store.set.groups.begin (), store.set.groups.end (), name) == store.set.groups.end ()) return; for (const auto& x : those (j)) { store.place (x, name, on); if (on && !store.find (x)->clip ()) settle (x); } } // (what's put somewhere is kept)
 	void heard (const json& j)
 	{
 		const auto word = [&] (const char* k) { const auto i = j.find (k); return i != j.end () && i->is_string () ? i->get<std::string> () : std::string (); }; const auto yes = [&] (const char* k) { const auto i = j.find (k); return i != j.end () && i->is_boolean () && i->get<bool> (); };
 		const std::string t = word ("t"), id = word ("id"); const Entry* e = id.empty () ? nullptr : store.find (id);
 		if (t == "closed") { if (hearing) { hearing = false; listen (true); } empty (); return; }
-		if (t == "hello") { store.look (); state (); readAll (); }
+		if (t == "hello") { store.look (); state (); showClip (); readAll (); }
 		else if (t == "find") { json a = json::object (); if (const auto q = j.find ("words"); q != j.end () && q->is_array ()) for (const auto& x : *q) if (x.is_string () && a.size () < 12) a[x.get<std::string> ()] = store.saying (wide (x.get<std::string> ())); web::send ({{"t", "found"}, {"by", a}}); }
 		else if (t == "set")
 		{
@@ -393,13 +443,20 @@ private:
 		else if (t == "group") { if (!store.group (word ("name"))) web::send ({{"t", "sorry"}, {"text", "There's one called that already."}}); place (j, word ("name"), true); state (); }
 		else if (t == "regroup") { if (!store.regroup (word ("name"), word ("to"))) web::send ({{"t", "sorry"}, {"text", "There's one called that already."}}); state (); }
 		else if (t == "place") { place (j, word ("name"), yes ("on")); state (); }
-		else if (t == "star") { for (const auto& x : those (j)) { Entry n = *store.find (x); n.star = yes ("on"); store.change (n); if (n.star) settle (x); } state (); }
+		else if (t == "star") { for (const auto& x : those (j)) { Entry n = *store.find (x); n.star = yes ("on"); store.change (n); if (n.star && !n.clip ()) settle (x); } state (); }
 		else if (t == "both") { const auto v = those (j); if (v.size () != 2) return; const Entry a = *store.find (v[0]), b = *store.find (v[1]); const auto p = load (a.at <= b.at ? a : b), q = load (a.at <= b.at ? b : a); const bool ok = p && q && copy (std::make_shared<const Image> (sideBySide (*p, *q))); web::send ({{"t", "sorry"}, {"text", ok ? "Both copied, side by side." : "They couldn't be copied. Try again."}}); }
 		else if (t == "undo") { if (!bin.empty ()) bin.pop_back (); state (); }
+		else if (t == "unmake") { if (job) job->stop = true; }
+		else if (t == "leave") opened.clear ();
 		else if (!e) return;
 		else if (t == "bin") { bin.push_back (id); SetTimer (hwnd, BIN, 10000, nullptr); state (); }
+		else if (t == "clip") { if (e->clip ()) { opened = id; showClip (); } }
+		else if (t == "make") { if (e->clip ()) makeClip (*e, j); }
+		else if (e->clip () && t == "copy") { web::send ({{"t", copyFile (store.at (*e)) ? "copied" : "sorry"}, {"id", id}, {"text", "Another program is using the clipboard. Try again."}}); if (e->until && !store.isDraft (*e)) store.stay (id); }
+		else if (e->clip () && t == "keep") { if (store.isDraft (*e)) return; Entry n = *e; const fs::path f = store.at (*e); n.until = 0; const Entry to = store.addClip (n, videos, f.extension ().c_str ()); n.file = to.file; if (MoveFileExW (f.c_str (), n.file.c_str (), MOVEFILE_COPY_ALLOWED)) store.change (n); else web::send ({{"t", "sorry"}, {"text", "It couldn't be saved there."}}); state (); }
 		else if (t == "keep") { settle (id); state (); }
 		else if (t == "show") { PIDLIST_ABSOLUTE p = nullptr; if (SUCCEEDED (SHParseDisplayName (store.at (*e).c_str (), nullptr, &p, 0, nullptr))) { SHOpenFolderAndSelectItems (p, 0, nullptr, 0); CoTaskMemFree (p); } }
+		else if (e->clip ()) return;
 		else if (const auto p = load (*e); !p) web::send ({{"t", "sorry"}, {"text", "That file couldn't be opened."}});
 		else if (t == "copy") web::send ({{"t", copy (p) ? "copied" : "sorry"}, {"id", id}, {"text", "Another program is using the clipboard. Try again."}});
 		else if (t == "text") Reader::get ().ask ({p, {0, 0, p->w, p->h}, true, true, [h = hwnd] (Reading r) { std::wstring w = textOf (r.words, 0, r.words.size ()); if (w.empty ()) for (const auto& q : r.codes) w += q.text + L" "; auto* x = new std::wstring (std::move (w)); if (!PostMessageW (h, WORDS2, r.able, (LPARAM)x)) delete x; }});
@@ -419,6 +476,7 @@ private:
 		{
 			case WM_HOTKEY: if (w >= 1 && (int)w <= KEYS) take ((int)w - 1); else if (w >= 100 && w < 106) take ((int)w); return 0;
 			case STEP: step (); return 0;
+			case MADE: made (); return 0;
 			case HIDE: { const std::unique_ptr<Reading> r ((Reading*)l); hide (*r); return 0; }
 			case TEXT_: { const std::unique_ptr<Reading> r ((Reading*)l); words (*r); return 0; }
 			case TRAY: if (l == WM_LBUTTONUP) soon (0); else if (l == WM_RBUTTONUP) menu (); return 0;
@@ -426,7 +484,7 @@ private:
 			case WM_RENDERALLFORMATS: if (onBoard && OpenClipboard (hwnd)) { if (GetClipboardOwner () == hwnd) givePng (*onBoard); CloseClipboard (); } return 0;
 			case WM_DESTROYCLIPBOARD: if (!copying) onBoard = {}; return 0;
 			case OPEN: pages (L"shots"); return 0;
-			case REAP: std::erase_if (windows, [this] (const auto& x) { return !x->hwnd && x.get () != overlay && x.get () != preview && x.get () != scroller; }); if (count && std::none_of (windows.begin (), windows.end (), [this] (const auto& x) { return x.get () == count; })) count = nullptr; return 0;
+			case REAP: std::erase_if (windows, [this] (const auto& x) { return !x->hwnd && x.get () != overlay && x.get () != preview && x.get () != scroller && x.get () != bar; }); if (count && std::none_of (windows.begin (), windows.end (), [this] (const auto& x) { return x.get () == count; })) count = nullptr; return 0;
 			case SAVED:
 			{
 				const std::unique_ptr<std::string> id ((std::string*)l); store.writing.erase (*id); if (w) { before.erase (*id); if (const Entry* e = store.find (*id)) read (*e); }
@@ -436,7 +494,7 @@ private:
 			}
 			case WORDS2: { const std::unique_ptr<std::wstring> x ((std::wstring*)l); if (x->empty ()) web::send ({{"t", "sorry"}, {"text", w ? "No words found in it." : "Windows can't read words yet: add a language with text recognition in its settings."}}); else { nabbshot::copyText (hwnd, *x); web::send ({{"t", "sorry"}, {"text", "Its text is copied."}}); } return 0; }
 			case WORDS: { const std::unique_ptr<std::pair<std::string, std::wstring>> p ((std::pair<std::string, std::wstring>*)l); asked.erase (p->first); if (!w) able = false; else if (store.set.words) store.learn (p->first, p->second); return 0; }
-			case WM_TIMER: if (w == BIN) { empty (); state (); } else if (w == TEMP) { if (store.waiting () && store.expire (Store::clock ())) state (); } else if (w == ROLL) roll (); else if (w == SOON) { KillTimer (hwnd, SOON); take (next); } return 0;
+			case WM_TIMER: if (w == BIN) { empty (); state (); } else if (w == TEMP) { if (store.waiting () && store.expire (Store::clock ())) state (); } else if (w == ROLL) roll (); else if (w == PART) { if (job) web::send ({{"t", "making"}, {"part", job->part.load ()}}); } else if (w == SOON) { KillTimer (hwnd, SOON); take (next); } return 0;
 			case WM_ENDSESSION: if (w) { empty (); store.keep (); saver.reset (); } return 0;
 			case WM_DESTROY: listen (false); if (icon.hWnd) Shell_NotifyIconW (NIM_DELETE, &icon); web::close (); store.keep (); PostQuitMessage (0); return 0;
 			default: return DefWindowProcW (hwnd, m, w, l);
@@ -484,23 +542,26 @@ static void pictures (const fs::path& to, const fs::path& desktop, float scale)
 int WINAPI wWinMain (HINSTANCE me, HINSTANCE, PWSTR, int)
 {
 	fs::path data = special (FOLDERID_RoamingAppData) / L"Nabbit" / L"Nabbshot", cache = special (FOLDERID_LocalAppData) / L"Nabbit" / L"Nabbshot", shots = special (FOLDERID_Pictures) / L"Nabbit" / L"Nabbshots", check, desktop;
-	bool quiet = false; float scale = 1; int n = 0; LPWSTR* a = CommandLineToArgvW (GetCommandLineW (), &n);
+	bool quiet = false; float scale = 1; int n = 0; fs::path movies = special (FOLDERID_Videos) / L"Nabbit" / L"Nabbshots"; LPWSTR* a = CommandLineToArgvW (GetCommandLineW (), &n);
 	for (int i = 1; i < n; i++) { if (!wcscmp (a[i], L"--quiet")) quiet = true; if (!wcscmp (a[i], L"--check") && i + 2 < n) { check = fs::absolute (a[i + 1]); desktop = a[i + 2]; if (i + 3 < n) scale = (float)_wtof (a[i + 3]); } }
 	LocalFree (a);
 	if (check.empty ())
 	{
 		CreateMutexW (nullptr, TRUE, L"NabbitNabbshot"); if (GetLastError () == ERROR_ALREADY_EXISTS) { if (const HWND h = FindWindowW (L"NabbitNabbshot", nullptr)) { AllowSetForegroundWindow (ASFW_ANY); PostMessageW (h, OPEN, 0, 0); } return 0; }
 	}
-	else { data = check / L"data"; cache = check / L"cache"; shots = check / L"shots"; }
+	else { data = check / L"data"; cache = check / L"cache"; shots = check / L"shots"; movies = check / L"videos"; }
 	if (FAILED (OleInitialize (nullptr))) return 1;
 	int code = 0;
 	{
-		App app (me, data, shots, cache);
+		App app (me, data, shots, cache, movies);
 		if (check.empty ()) app.start (quiet);
 		else
 		{
 			app.testing = true; pictures (check, desktop, scale); const auto i = decode (readFile (desktop)); const Box parts[] = {{250, 196, 538, 436}, {802, 214, 228, 228}, {1096, 270, 300, 396}, {70, 46, 1000, 682}, {0, 0, 1440, 900}}; const wchar_t* const names[][3] = {{L"Nabbit", L"Charts", L"Area"}, {L"Nabbit", L"Now playing", L"Area"}, {L"Notepad", L"notes.txt", L"Window"}, {L"Nabbit", L"Charts", L"Window"}, {L"", L"", L"Screen"}};
 			if (i) for (int k = 4; k >= 0; k--) { const Image c = crop (i, parts[k]); Entry e = app.store.add (names[k][0], names[k][1], utf8 (names[k][2]), c.w, c.h); if (k > 2) { e.at -= 86400; app.store.change (e); } writeFile (app.store.at (e), encode (c, Kind::webp)); }
+			{ // a recording for the trim page, with something moving in it
+				const fs::path d = app.store.drafts / L"r1"; std::error_code no; fs::create_directories (d, no); if (auto f = i ? newFilm (d / L"video.mp4", 1000, 682, 30, 6000000, 0) : nullptr) { std::vector<uint8_t> v; for (int n = 0; n < 120; n++) { Image c = crop (i, {70, 46, 1000, 682}); for (int y = 330; y < 370; y++) for (int x = 200 + n * 3; x < 240 + n * 3; x++) c.at (x, y) = 0xFFFF2A1F; toNv12 (c.px.data (), 1000, 1000, 682, v); addFrame (*f, v, n * 10000000LL / 30, 10000000 / 30); } if (finish (*f)) { Wave w; w.open (d / L"pc.wav"); const std::vector<int16_t> hush (48000 * 8); w.add (hush.data (), 192000); w.close (); app.testClip (d); } }
+			}
 			web::pictures (check, [&] (int c) { code = c; PostQuitMessage (0); }); app.pages (L"shots"); if (!web::isOpen ()) PostQuitMessage (0);
 		}
 		MSG m; while (GetMessageW (&m, nullptr, 0, 0) > 0) { TranslateMessage (&m); DispatchMessageW (&m); }
