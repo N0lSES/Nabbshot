@@ -1,4 +1,5 @@
 #include "net.h"
+#include "nabbit.h"
 #include "clip.h"
 #include "bar.h"
 #include "record.h"
@@ -177,6 +178,11 @@ static void longer () // scrolling, and joining what goes by
 	Joiner j; j.add (crop (page, {0, 0, 400, 300})); IS (j.add (noise (400, 300)) == Joiner::Got::lost); IS (j.height () == 300); IS (j.add (crop (page, {0, 90, 400, 300})) == Joiner::Got::more); IS (j.whole ().h == 390);
 	Image s = sideBySide (noise (30, 20), noise (40, 50)); IS (s.w == 86 && s.h == 50); s = sideBySide (noise (300, 20), noise (200, 50)); IS (s.w == 300 && s.h == 86);
 }
+static void nabbit ()
+{
+	for (const wchar_t* t : {L"C:\\Program Files\\a b\\x.webp", L"C:\\end\\", L"it's \"quoted\"", L"a\\\"b", L"", L"--nabbit-friend=send", L"\u00E9 \u65E5.mp4"}) { const auto v = arguments (L"x.exe " + quoted (t) + L" " + quoted (L"last")); IS (v.size () == 3 && v[1] == t && v[2] == L"last"); }
+	IS (arguments (L"  ").empty ()); Nabbit n; IS (!n && !n.does ("friend") && !n.ask (L"--x", L"C:\\nothing")); n.launch = {L"C:\\not there\\Nabbit.exe"}; IS (!n.ask (L"--x", L"C:\\nothing")); n = Nabbit::find (); IS (!n || fs::exists (n.launch[0])); IS (goodStep ("friend") && goodStep ("nabbit"));
+}
 static void languages ()
 {
 	const auto is = [] (const wchar_t* t, const char* l) { const auto r = languageOf (t); if (r != l) printf ("  %s, not %s\n", r.c_str (), l); return r == l; };
@@ -255,7 +261,7 @@ static void desk ()
 }
 int wmain ()
 {
-	setvbuf (stdout, nullptr, _IONBF, 0); OleInitialize (nullptr); IS (Ui::get ().fonts); const std::pair<const char*, void (*) ()> all[] = {{"files", files}, {"hiding", hiding}, {"changing", changing}, {"setting", setting}, {"reading", reading}, {"colours", colours}, {"names", names}, {"keeping", keeping}, {"using", using_}, {"longer", longer}, {"languages", languages}, {"choosing", choosing}, {"clips", clips}, {"recording", recording}, {"bars", bars}, {"desk", desk}};
+	setvbuf (stdout, nullptr, _IONBF, 0); OleInitialize (nullptr); IS (Ui::get ().fonts); const std::pair<const char*, void (*) ()> all[] = {{"files", files}, {"hiding", hiding}, {"changing", changing}, {"setting", setting}, {"reading", reading}, {"colours", colours}, {"names", names}, {"keeping", keeping}, {"using", using_}, {"longer", longer}, {"nabbit", nabbit}, {"languages", languages}, {"choosing", choosing}, {"clips", clips}, {"recording", recording}, {"bars", bars}, {"desk", desk}};
 	for (const auto& [n, f] : all) { printf ("%s\n", n); f (); }
 	printf ("%d checks, %d wrong\n", count, bad); return bad != 0;
 }

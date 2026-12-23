@@ -117,7 +117,7 @@ async function frames(id) { // small pictures along the strip
 function showClip(m) {
 	stopFilm(); clip = m; a = 0; b = m.length; busy = false; asGif = m.asGif; fit = m.fit; ownFit = !FITS.some(([n]) => n === fit); if (ownFit) $('mb').value = fit;
 	$('cliptitle').textContent = `${m.title || m.app || 'Recording'} · ${dayName(m.at)}, ${time(m.at)}`; $('gif').hidden = !m.gif; film.hidden = m.gif; for (const id of ['playing', 'strip', 'keyhelp', 'making2']) $(id).hidden = m.gif;
-	if (m.gif) { $('gif').src = m.url; return; }
+	$('cliptrim').hidden = m.gif || !state.nabbit?.here; if (m.gif) { $('gif').src = m.url; return; }
 	film.src = m.url; for (const [k, s] of Object.entries(sounds)) { if (m[k]) s.src = m[k]; else s.removeAttribute('src'); } kept(); needle(0); loud(); options(); frames(m.id);
 }
 function loud() { const pc = $('vpc').value / 100, mic = $('vmic').value / 100; sounds.pc.volume = pc; sounds.mic.volume = mic; film.volume = pc; }
@@ -129,11 +129,11 @@ function options() {
 	const long = b - a, whole = a < .02 && b > clip.length - .02 && !$('set').checked;
 	$('aboutclip').textContent = asGif ? `No sound, and bigger than a video of the same thing. Best under 10 seconds.${long > 20 ? ' This one is long for a GIF.' : ''}` : fit === 0 ? whole ? 'As recorded, exactly the same picture.' : 'As good as it was recorded.' : `Picks the best quality that stays under ${fit} MB.`;
 	const saved = !clip.draft; $('sound').hidden = asGif; $('lpc').hidden = !clip.pc && !saved; $('lpc').firstChild.data = saved ? 'Loudness' : 'PC'; $('lmic').hidden = !clip.mic; $('lapart').hidden = !(clip.pc && clip.mic); if (!clip.pc && !clip.mic && !saved) $('sound').hidden = true;
-	$('progress').hidden = !busy; $('clipcopy').hidden = $('clipsave').hidden = busy; $('set').disabled = busy; $('draft').textContent = clip.draft ? 'The recording itself is kept for a day after this, so you can come back for more.' : '';
+	$('progress').hidden = !busy; $('clipcopy').hidden = $('cliprow').hidden = busy; $('cliptrim').hidden = !state.nabbit?.here; $('cliptrim').disabled = busy; $('clipfriend').hidden = !state.nabbit?.friend; $('clipsave').classList.toggle('wide', !state.nabbit?.friend); $('set').disabled = busy; $('draft').textContent = clip.draft ? 'The recording itself is kept for a day after this, so you can come back for more.' : '';
 }
 $('mb').oninput = () => { fit = Math.min(5000, Math.max(1, +$('mb').value || 25)); options(); }; $('set').onchange = options;
 function produce(then) { if (!clip || busy) return; stopFilm(); busy = true; $('progress').querySelector('i').style.width = '0'; options(); tell('make', { id: clip.id, then, a, b, gif: asGif, fit, pc: $('vpc').value / 100, mic: $('vmic').value / 100, apart: $('apart').checked, set: $('set').checked }); }
-$('clipcopy').onclick = () => produce('copy'); $('clipsave').onclick = () => produce('save'); $('unmake').onclick = () => tell('unmake'); $('trim').onclick = () => open(on);
+$('clipcopy').onclick = () => produce('copy'); $('clipsave').onclick = () => produce('save'); $('clipfriend').onclick = () => produce('friend'); $('cliptrim').onclick = () => produce('nabbit'); $('unmake').onclick = () => tell('unmake'); $('trim').onclick = () => open(on);
 function clipKeys(e) {
 	if ($('clip').hidden || !clip) return false; if (e.key === 'Escape') { go('shots'); return true; } if (clip.gif || document.activeElement === $('mb')) return true;
 	const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (e.key === ' ' && document.activeElement?.type !== 'checkbox') { e.preventDefault(); if (!e.repeat) $('play').click(); } else if (step && document.activeElement?.type !== 'range') { e.preventDefault(); stopFilm(); seek(film.currentTime + step * (e.shiftKey ? 1 : 1 / 30)); } else if (e.key === 'i') ends(film.currentTime, b); else if (e.key === 'o') ends(a, film.currentTime); else if (e.ctrlKey && e.key === 'c') produce('copy'); else if (e.ctrlKey && e.key === 's') { e.preventDefault(); produce('save'); } return true;
@@ -188,6 +188,7 @@ function show() {
 	const facts = [['Size', now.w ? `${now.w} × ${now.h}` : ''], ['From', now.app], ['Taken', `${dayName(now.at)}, ${time(now.at)}`], ['File', now.file], ['Length', now.length ? clock(now.length) : ''], ['Kept', now.until ? `${now.draft ? 'Not saved yet' : 'Temp copy'}, ${left(now)}` : '']].filter((f) => f[1]);
 	$('facts').replaceChildren(...facts.flatMap(([k, v]) => [make('dt', { textContent: k }), make('dd', { textContent: v })]));
 	$('keep').hidden = !now.until || now.draft; $('copy').hidden = !!now.draft; $('trim').hidden = !now.length || now.kind === 'GIF'; $('trim').className = now.draft ? 'red wide' : '';
+	document.querySelector('[data-do=friend]').hidden = !state.nabbit?.friend; $('tonabbit').hidden = !state.nabbit?.here || now.kind === 'GIF'; $('tonabbit').textContent = now.length ? 'Trim in Nabbit' : 'Open in Nabbit';
 	for (const d of ['edit', 'pin', 'text', 'png']) document.querySelector(`[data-do=${d}]`).hidden = !!now.length;
 	for (const b of document.querySelectorAll('#one button')) b.disabled = !now.ready;
 }
@@ -215,7 +216,8 @@ function keys() {
 const switches = (into, rows) => $(into).replaceChildren(...rows.map(([key, name]) => make('label', { className: 'line' }, make('span', { textContent: name }), make('input', { type: 'checkbox', checked: !!state.set[key], onchange: (e) => tell('set', { key, on: e.target.checked }) }))));
 // ---------- Your own buttons ----------
 const TAKES = { area: 'Choose an area', window: 'This window', screen: 'Whole screen', again: 'Same area again' };
-const DOES = { draw: 'Draw on it', hide: 'Hide private details', backdrop: 'Add a backdrop', text: 'Copy its text', copy: 'Copy it', save: 'Save it', pin: 'Pin it on top' };
+const DOES = { draw: 'Draw on it', hide: 'Hide private details', backdrop: 'Add a backdrop', text: 'Copy its text', copy: 'Copy it', save: 'Save it', pin: 'Pin it on top', friend: 'Send it to a friend', nabbit: 'Open it in Nabbit' };
+const offers = (s) => (s === 'friend' ? state.nabbit?.friend : s === 'nabbit' ? state.nabbit?.here : true);
 const READY = [['Ready to post', ['window', 'hide', 'backdrop', 'copy']], ['Bug report', ['area', 'draw', 'copy', 'pin']], ['Just the words', ['area', 'text']]];
 const MOST = 6; let which = 0;
 const stepName = (s) => TAKES[s] || DOES[s] || (s.startsWith('group:') ? `Put in ${s.slice(6)}` : s);
@@ -236,7 +238,7 @@ function buttons() {
 	steps(b, change);
 }
 function steps(b, change) {
-	const add = [...Object.keys(DOES), ...state.groups.map((g) => `group:${g}`)].filter((s) => !b.what.includes(s)), first = b.what.find((s) => TAKES[s]) || 'area', rest = b.what.filter((s) => !TAKES[s]);
+	const add = [...Object.keys(DOES), ...state.groups.map((g) => `group:${g}`)].filter((s) => !b.what.includes(s) && offers(s)), first = b.what.find((s) => TAKES[s]) || 'area', rest = b.what.filter((s) => !TAKES[s]);
 	const set = (f) => change((w) => { const r = rest.slice(); f(r); w.splice(0, w.length, first, ...r); });
 	$('steps').replaceChildren(make('h2', { textContent: 'It starts with' }), make('div', { className: 'chips' }, ...Object.entries(TAKES).map(([k, n]) => make('button', { textContent: n, className: k === first ? 'on' : '', onclick: () => change((w) => w.splice(0, w.length, k, ...rest)) }))),
 		make('h2', { textContent: 'Then' }), make('ol', {}, ...rest.map((s, n) => make('li', {}, make('span', { textContent: stepName(s) }), make('button', { textContent: '↑', title: 'Earlier', disabled: !n, onclick: () => set((r) => r.splice(n - 1, 2, r[n], r[n - 1])) }), make('button', { textContent: '×', title: 'Leave it out', onclick: () => set((r) => r.splice(n, 1)) })))),

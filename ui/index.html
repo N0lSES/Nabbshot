@@ -34,6 +34,8 @@
 				<button data-do="pin">Pin on top</button>
 				<button data-do="text">Copy its text</button>
 				<button data-do="png">Save as PNG</button>
+				<button data-do="friend">Send to a friend</button>
+				<button data-do="nabbit" id="tonabbit">Open in Nabbit</button>
 				<button data-do="show">Show in folder</button>
 				<button data-do="bin">Recycle bin</button>
 			</div>
@@ -63,6 +65,7 @@
 		<h1>RECORDING</h1>
 		<span id="cliptitle" class="quiet"></span>
 		<span class="space"></span>
+		<button id="cliptrim">Trim in Nabbit</button>
 		<button data-go="shots">Back to your shots</button>
 	</header>
 	<div class="split">
@@ -86,7 +89,7 @@
 			<span class="space"></span>
 			<div id="progress" hidden><div><i></i></div><button id="unmake">Stop</button></div>
 			<button id="clipcopy" class="red tall">COPY</button>
-			<button id="clipsave" class="tall">Save</button>
+			<div id="cliprow" class="acts"><button id="clipsave">Save</button><button id="clipfriend">Send to a friend</button></div>
 			<p id="draft" class="quiet"></p>
 		</aside>
 	</div>

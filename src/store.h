@@ -21,7 +21,7 @@ struct Steps // a button of your own: what it does, one thing after the other
 {
 	std::wstring name; Keys keys; std::vector<std::string> what; // from STEPS. "group:Name" puts it in that collection
 };
-inline const char* const STEPS[] = {"area", "window", "screen", "again", "draw", "hide", "backdrop", "text", "copy", "save", "pin"}; // the first four take the picture
+inline const char* const STEPS[] = {"area", "window", "screen", "again", "draw", "hide", "backdrop", "text", "copy", "save", "pin", "friend", "nabbit"}; // the first four take the picture
 inline bool takes (const std::string& s) { return std::find (STEPS, STEPS + 4, s) != STEPS + 4; }
 bool goodStep (const std::string&);
 

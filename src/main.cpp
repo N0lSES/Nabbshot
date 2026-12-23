@@ -6,6 +6,7 @@
 #include "scroll.h"
 #include "store.h"
 #include "net.h"
+#include "nabbit.h"
 #include "web.h"
 #include <commctrl.h>
 #include <commdlg.h>
@@ -78,6 +79,7 @@ public:
 private:
 	Look look; fs::path cache; std::unique_ptr<Saver> saver; NOTIFYICONDATAW icon {}; UINT taskbar = RegisterWindowMessageW (L"TaskbarCreated");
 	std::vector<std::unique_ptr<Surface>> windows; Overlay* overlay = nullptr; Preview* preview = nullptr; Count* count = nullptr; bool webHidden = false, hearing = false, failed[KEYS] {}, failed2[6] {};
+	Nabbit nabbit; DWORD nabbitAt = 0;
 	Shot now; Picture nowImage; // the newest shot, while its preview is up
 	std::vector<std::string> bin; // about to go to the Recycle Bin
 
@@ -187,6 +189,18 @@ private:
 		scroller = own (std::make_unique<Scroller> (a, o)); if (!scroller->show ()) { scroller = nullptr; back (); }
 	}
 
+	// ---------- Nabbit ----------
+	static constexpr double MOST = 10; // MB a friend can get
+	std::map<std::string, std::vector<std::string>> after; // shots on their way to the disk → what Nabbit's to do with them then
+	void toNabbit (const std::string& id, const std::string& what)
+	{
+		const Entry* e = store.find (id); if (!e) return; if (store.writing.count (id)) { after[id].push_back (what); return; }
+		const Nabbit n = Nabbit::find (); fs::path f = store.at (*e); std::error_code no; const auto sorry = [this] (const wchar_t* t) { if (web::isOpen ()) web::send ({{"t", "sorry"}, {"text", utf8 (t)}}); else tell (L"Nabbit", t); };
+		if (!n) { sorry (L"Nabbit isn't on this PC."); return; } if (what == "friend" && !n.does ("friend")) { sorry (L"Sending to friends needs a newer Nabbit. Update it, open it once, and try again."); return; }
+		if (what == "friend" && !e->clip () && (double)fs::file_size (f, no) > MOST * 1e6) { const auto p = load (*e); if (!p) return; f = temporary () / (f.stem ().wstring () + L".jpg"); if (!writeFile (f, encode (*p, Kind::jpg))) return; } // (Discord wouldn't take it as it is)
+		if (!n.ask (what == "friend" ? L"--nabbit-friend=send" : e->clip () ? L"--nabbit-open=trim" : L"--nabbit-open=convert", f)) sorry (L"Nabbit couldn't be opened.");
+	}
+
 	// ---------- Recording ----------
 	Bar* bar = nullptr; bool record = false; fs::path videos; // where finished ones go
 	void film (Shot s)
@@ -218,18 +232,20 @@ private:
 	void makeClip (const Entry& from, const json& j)
 	{
 		if (job) return; job = std::make_unique<Job> (); Job& k = *job; const auto num = [&] (const char* n, double d) { const auto i = j.find (n); return i != j.end () && i->is_number () ? i->get<double> () : d; }; const auto yes = [&] (const char* n) { const auto i = j.find (n); return i != j.end () && i->is_boolean () && i->get<bool> (); };
-		k.then = j.value ("then", json ()) == "copy" ? "copy" : "save"; Make& m = k.make; m.from = store.at (from); const fs::path d = m.from.parent_path (); std::error_code no; if (store.isDraft (from)) { for (auto [p, n] : {std::pair {&m.pc, L"pc.wav"}, {&m.mic, L"mic.wav"}}) if (fs::exists (d / n, no)) *p = d / n; }
+		k.then = "save"; for (const char* t : {"copy", "friend", "nabbit"}) if (j.value ("then", json ()) == t) k.then = t; Make& m = k.make; m.from = store.at (from); const fs::path d = m.from.parent_path (); std::error_code no; if (store.isDraft (from)) { for (auto [p, n] : {std::pair {&m.pc, L"pc.wav"}, {&m.mic, L"mic.wav"}}) if (fs::exists (d / n, no)) *p = d / n; }
 		m.a = num ("a", 0); m.b = num ("b", 0); m.gif = yes ("gif"); m.apart = yes ("apart"); m.most = std::clamp (num ("fit", 0), 0.0, 5000.0); m.pcLoud = (float)std::clamp (num ("pc", 1), 0.0, 2.0); m.micLoud = (float)std::clamp (num ("mic", 1), 0.0, 2.0); m.set = yes ("set"); m.drop = store.set.drop; m.drop.two = m.drop.always = false;
 		if (m.set) { const auto get = [] (const std::wstring& f, bool clear) { Picture p; if (!f.empty ()) { p = std::make_shared<const Image> (decode (readFile (f), clear)); if (!*p) p = {}; } return p; }; if (m.drop.fill == Backdrop::own) m.beside.picture = get (m.drop.picture, false); m.beside.logo = get (m.drop.logo, true); }
-		store.set.fit = (int)m.most; store.set.gif = m.gif; store.keep (); Entry e; e.title = from.title; e.app = from.app; e.kind = m.gif ? "GIF" : "Video"; e.w = from.w; e.h = from.h; e.length = std::max (0.05, (m.b > 0 ? m.b : from.length) - m.a); if (k.then == "copy") e.until = Store::clock () + Store::HALF_HOUR; else { e.star = from.star; e.groups = from.groups; }
-		k.entry = store.addClip (e, k.then == "copy" ? videos / Store::TEMP : videos, m.gif ? L".gif" : L".mp4"); m.to = k.entry.file; fs::create_directories (m.to.parent_path (), no);
+		if (k.then == "friend" && (m.most <= 0 || m.most > MOST)) m.most = MOST; else if (k.then == "nabbit") { m.a = m.b = m.most = 0; m.gif = m.set = false; } // (all of it, as it was recorded)
+		else { store.set.fit = (int)m.most; store.set.gif = m.gif; store.keep (); }
+		Entry e; e.title = from.title; e.app = from.app; e.kind = m.gif ? "GIF" : "Video"; e.w = from.w; e.h = from.h; e.length = std::max (0.05, (m.b > 0 ? m.b : from.length) - m.a); const bool passing = k.then == "copy" || k.then == "friend"; if (passing) e.until = Store::clock () + Store::HALF_HOUR; else { e.star = from.star; e.groups = from.groups; }
+		k.entry = store.addClip (e, passing ? videos / Store::TEMP : videos, m.gif ? L".gif" : L".mp4"); m.to = k.entry.file; fs::create_directories (m.to.parent_path (), no);
 		k.thread = std::thread ([&k, h = hwnd] { CoInitializeEx (nullptr, COINIT_MULTITHREADED); k.ok = make (k.make, k.part, k.stop, k.problem); if (k.ok) { k.look = k.make.gif ? decode (readFile (k.make.to)) : frameAt (k.make.to, 0); if (!k.make.gif) { const auto c = clipInfo (k.make.to); if (c) { k.entry.w = c.w; k.entry.h = c.h; k.entry.length = c.length; } } else { k.entry.w = k.look.w; k.entry.h = k.look.h; } } CoUninitialize (); PostMessageW (h, MADE, 0, 0); }); SetTimer (hwnd, PART, 200, nullptr);
 	}
 	void made ()
 	{
 		KillTimer (hwnd, PART); if (!job) return; const auto k = std::move (job); if (k->thread.joinable ()) k->thread.join (); std::error_code no; if (!k->ok) { fs::remove (k->make.to, no); web::send ({{"t", "made"}, {"ok", false}, {"text", utf8 (k->stop ? L"" : k->problem)}}); return; }
 		thumb (k->entry.id, k->look); store.hold (k->entry); const bool copied = k->then == "copy" && copyFile (k->make.to); const double mb = (double)fs::file_size (k->make.to, no) / 1e6; wchar_t t[80]; swprintf (t, 80, mb < 10 ? L"%.1f MB" : L"%.0f MB", mb);
-		web::send ({{"t", "made"}, {"ok", true}, {"id", k->entry.id}, {"text", utf8 (k->then == "copy" ? copied ? std::wstring (L"Copied, ") + t + L". Paste it anywhere." : L"Another program is using the clipboard. Try again." : std::wstring (L"Saved, ") + t)}}); state ();
+		web::send ({{"t", "made"}, {"ok", true}, {"id", k->entry.id}, {"text", utf8 (k->then == "copy" ? copied ? std::wstring (L"Copied, ") + t + L". Paste it anywhere." : L"Another program is using the clipboard. Try again." : k->then == "friend" ? L"Pick who it's for in Nabbit." : std::wstring (L"Saved, ") + t)}}); state (); if (k->then == "friend" || k->then == "nabbit") toNabbit (k->entry.id, k->then);
 	}
 	bool copyFile (const fs::path& f) // as if it was copied in its folder
 	{
@@ -238,7 +254,7 @@ private:
 	}
 
 	// ---------- Your own buttons ----------
-	struct Run { Steps b; size_t at = 0; Shot s; Image i; bool went = false, copied = false, saved = false, pinned = false; std::wstring said; };
+	struct Run { Steps b; size_t at = 0; Shot s; Image i; bool went = false, kept = false, copied = false, saved = false, pinned = false; std::wstring said; };
 	std::unique_ptr<Run> run;
 	void start (int n)
 	{
@@ -265,12 +281,13 @@ private:
 			else if (w == "backdrop") { r.i = onto (r.i, r.s); alone (); }
 			else if (w == "copy") r.copied = copy (pic ());
 			else if (w == "save") { save (r.s, pic (), true); r.saved = true; }
+			else if (w == "friend" || w == "nabbit") { if (r.s.id.empty ()) save (r.s, pic (), false); r.kept = true; toNabbit (r.s.id, w); }
 			else if (w == "pin") { pin (pic (), r.s); r.pinned = true; }
 			else if (w.rfind ("group:", 0) == 0) { const std::string g = w.substr (6); if (std::find (store.set.groups.begin (), store.set.groups.end (), g) == store.set.groups.end ()) continue; if (!r.saved) { save (r.s, pic (), true); r.saved = true; } store.place (r.s.id, g, true); }
 		}
 		if (!run) return;
 		const auto r = std::move (run); auto p = std::make_shared<const Image> (std::move (r->i)); if (!r->s.desk.monitors.empty ()) { store.set.last = {r->s.area.x + r->s.desk.x, r->s.area.y + r->s.desk.y, r->s.area.w, r->s.area.h}; store.keep (); }
-		if (!r->saved) save (r->s, p, false);
+		if (!r->saved && !r->kept) save (r->s, p, false);
 		if (store.set.sound) MessageBeep (MB_OK);
 		state (); const bool only = !r->said.empty () && !r->copied && !r->saved; if (only) { closePreview (); auto n = std::make_unique<Note> (L"Text copied", r->said); own (std::move (n))->show (); return; }
 		present (std::move (r->s), p, r->copied && r->saved ? L"Copied and saved" : r->copied ? L"Copied" : r->saved ? L"Saved" : r->pinned ? L"Pinned" : L"Done");
@@ -363,7 +380,7 @@ private:
 	}
 	void edit (Shot s) { if (overlay || !s.desk.image) return; look = remembered (); auto o = std::make_unique<Overlay> (look, overlayOut ()); overlay = own (std::move (o)); if (!overlay->change (std::move (s))) overlay = nullptr; }
 	static fs::path temporary () { wchar_t t[MAX_PATH + 1]; GetTempPathW (MAX_PATH, t); return fs::path (t) / L"Nabbshot"; }
-	static void clean () { std::error_code no; const auto old = fs::file_time_type::clock::now () - std::chrono::hours (24); for (fs::directory_iterator i (temporary (), no), end; !no && i != end; i.increment (no)) if (i->path ().extension () == L".png" && i->last_write_time (no) < old) { std::error_code e; fs::remove (i->path (), e); } } // (copies made for dragging)
+	static void clean () { std::error_code no; const auto old = fs::file_time_type::clock::now () - std::chrono::hours (24); for (fs::directory_iterator i (temporary (), no), end; !no && i != end; i.increment (no)) if ((i->path ().extension () == L".png" || i->path ().extension () == L".jpg") && i->last_write_time (no) < old) { std::error_code e; fs::remove (i->path (), e); } } // (copies made for dragging)
 
 	// ---------- The words in your shots, to find them by ----------
 	std::set<std::string> asked; bool able = true;
@@ -395,8 +412,9 @@ private:
 		for (const auto& e : store.all ()) if (std::find (bin.begin (), bin.end (), e.id) == bin.end ()) l.push_back ({{"id", e.id}, {"title", e.title}, {"app", e.app}, {"kind", e.kind}, {"at", e.at}, {"w", e.w}, {"h", e.h}, {"file", utf8 (fs::path (e.file).filename ().wstring ())}, {"ready", !store.writing.count (e.id)}, {"until", e.until}, {"star", e.star}, {"groups", e.groups}, {"length", e.length}, {"draft", store.isDraft (e)}});
 		std::wstring f = store.folder ().wstring (); const std::wstring me = special (FOLDERID_Profile).wstring (); if (!me.empty () && f.rfind (me + L"\\", 0) == 0) f = f.substr (me.size () + 1);
 		std::wstring g = videos.wstring (); if (!me.empty () && g.rfind (me + L"\\", 0) == 0) g = g.substr (me.size () + 1);
+		if (GetTickCount () - nabbitAt > 5000 || !nabbitAt) { nabbit = Nabbit::find (); nabbitAt = std::max (1ul, GetTickCount ()); }
 		SYSTEMTIME t; GetLocalTime (&t); const std::wstring sample = fileName (s.name, L"Nabbit", L"Charts", t, 1000, 682) + Store::ending (s.kind);
-		web::send ({{"t", "state"}, {"version", NABBSHOT_VERSION}, {"keys", k}, {"buttons", b}, {"groups", s.groups}, {"languages", lang}, {"shots", l}, {"bin", bin.size ()}, {"folder", utf8 (f)}, {"films", utf8 (g)}, {"sample", utf8 (sample)}, {"set", {{"copy", s.copy}, {"keepCopies", s.keepCopies}, {"preview", s.preview}, {"sound", s.sound}, {"magnifier", s.magnifier}, {"pointer", s.pointer}, {"hdr", s.hdr}, {"startup", s.startup}, {"words", s.words}, {"translate", s.translate}, {"language", s.language}, {"kind", (int)s.kind}, {"name", utf8 (s.name)}}}});
+		web::send ({{"t", "state"}, {"version", NABBSHOT_VERSION}, {"keys", k}, {"buttons", b}, {"groups", s.groups}, {"languages", lang}, {"shots", l}, {"bin", bin.size ()}, {"folder", utf8 (f)}, {"films", utf8 (g)}, {"nabbit", {{"here", (bool)nabbit}, {"friend", nabbit.does ("friend")}}}, {"sample", utf8 (sample)}, {"set", {{"copy", s.copy}, {"keepCopies", s.keepCopies}, {"preview", s.preview}, {"sound", s.sound}, {"magnifier", s.magnifier}, {"pointer", s.pointer}, {"hdr", s.hdr}, {"startup", s.startup}, {"words", s.words}, {"translate", s.translate}, {"language", s.language}, {"kind", (int)s.kind}, {"name", utf8 (s.name)}}}});
 	}
 	void newFolder ()
 	{
@@ -456,6 +474,10 @@ private:
 		else if (!e) return;
 		else if (t == "bin") { bin.push_back (id); SetTimer (hwnd, BIN, 10000, nullptr); state (); }
 		else if (t == "clip") { if (e->clip ()) { opened = id; showClip (); } }
+		else if (t == "friend" || t == "nabbit")
+		{
+			std::error_code no; if (e->clip () && (store.isDraft (*e) || (t == "friend" && (double)fs::file_size (store.at (*e), no) > MOST * 1e6))) { web::send ({{"t", "sorry"}, {"text", t == "friend" ? "Making it small enough to send\u2026" : "Getting it ready\u2026"}}); makeClip (*e, {{"then", t}}); } else toNabbit (id, t);
+		}
 		else if (t == "make") { if (e->clip ()) makeClip (*e, j); }
 		else if (e->clip () && t == "copy") { web::send ({{"t", copyFile (store.at (*e)) ? "copied" : "sorry"}, {"id", id}, {"text", "Another program is using the clipboard. Try again."}}); if (e->until && !store.isDraft (*e)) store.stay (id); }
 		else if (e->clip () && t == "keep") { if (store.isDraft (*e)) return; Entry n = *e; const fs::path f = store.at (*e); n.until = 0; const Entry to = store.addClip (n, videos, f.extension ().c_str ()); n.file = to.file; if (MoveFileExW (f.c_str (), n.file.c_str (), MOVEFILE_COPY_ALLOWED)) store.change (n); else web::send ({{"t", "sorry"}, {"text", "It couldn't be saved there."}}); state (); }
@@ -492,7 +514,7 @@ private:
 			case REAP: std::erase_if (windows, [this] (const auto& x) { return !x->hwnd && x.get () != overlay && x.get () != preview && x.get () != scroller && x.get () != bar; }); if (count && std::none_of (windows.begin (), windows.end (), [this] (const auto& x) { return x.get () == count; })) count = nullptr; return 0;
 			case SAVED:
 			{
-				const std::unique_ptr<std::string> id ((std::string*)l); store.writing.erase (*id); if (w) { before.erase (*id); if (const Entry* e = store.find (*id)) read (*e); }
+				const std::unique_ptr<std::string> id ((std::string*)l); store.writing.erase (*id); const auto next_ = after.find (*id); if (next_ != after.end ()) { const auto v = next_->second; after.erase (next_); if (w) for (const auto& x : v) toNabbit (*id, x); } if (w) { before.erase (*id); if (const Entry* e = store.find (*id)) read (*e); }
 				if (!w && before.count (*id)) { store.change (before[*id]); tell (L"It couldn't be saved", L"It's still in Temp Copies. Look at the folder in Nabbshot's settings."); }
 				else if (!w) { store.drop (*id); if (now.id == *id) now.id.clear (); if (preview) preview->say (L"It couldn't be saved"); else tell (L"It couldn't be saved", L"Look at the folder in Nabbshot's settings."); }
 				state (); return 0;
