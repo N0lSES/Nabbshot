@@ -87,7 +87,7 @@ std::vector<uint8_t> encode (const Image& i, Kind k)
 	std::vector<uint8_t> out ((size_t)st.cbSize.QuadPart); s->Read (out.data (), (ULONG)out.size (), &got); out.resize (got);
 	return out;
 }
-Image decode (const std::vector<uint8_t>& d)
+Image decode (const std::vector<uint8_t>& d, bool clear)
 {
 	int w = 0, h = 0;
 	if (d.empty ()) return {};
@@ -96,7 +96,7 @@ Image decode (const std::vector<uint8_t>& d)
 		if (w <= 0 || h <= 0 || (int64_t)w * h > 400000000) return {};
 		Image i (w, h);
 		if (!WebPDecodeBGRAInto (d.data (), d.size (), (uint8_t*)i.px.data (), i.px.size () * 4, w * 4)) return {};
-		for (auto& p : i.px) p |= 0xFF000000u;
+		if (!clear) for (auto& p : i.px) p |= 0xFF000000u;
 		return i;
 	}
 	IWICImagingFactory* wic = Ui::get ().wic.p;
@@ -107,7 +107,7 @@ Image decode (const std::vector<uint8_t>& d)
 	if (!a || !b || (uint64_t)a * b > 400000000) return {};
 	Image i ((int)a, (int)b);
 	if (FAILED (to->CopyPixels (nullptr, a * 4, (UINT)(i.px.size () * 4), (BYTE*)i.px.data ()))) return {};
-	for (auto& p : i.px) p |= 0xFF000000u;
+	if (!clear) for (auto& p : i.px) p |= 0xFF000000u;
 	return i;
 }
 

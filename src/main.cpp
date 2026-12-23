@@ -11,11 +11,12 @@
 #include <condition_variable>
 #include <deque>
 #include <map>
+#include <set>
 #include <mutex>
 #include <thread>
 
 using namespace nabbshot;
-enum : UINT { TRAY = WM_APP + 1, REAP, SAVED, OPEN };
+enum : UINT { TRAY = WM_APP + 1, REAP, SAVED, OPEN, WORDS };
 enum : UINT_PTR { BIN = 1, SOON, TEMP };
 
 static fs::path special (REFKNOWNFOLDERID id) { PWSTR p = nullptr; fs::path r; if (SUCCEEDED (SHGetKnownFolderPath (id, 0, nullptr, &p))) r = p; CoTaskMemFree (p); return r; }
@@ -49,10 +50,10 @@ public:
 	{
 		WNDCLASSEXW c {}; c.cbSize = sizeof c; c.lpfnWndProc = proc; c.hInstance = me; c.lpszClassName = L"NabbitNabbshot"; RegisterClassExW (&c);
 		hwnd = CreateWindowExW (0, c.lpszClassName, L"Nabbshot", 0, 0, 0, 0, 0, nullptr, nullptr, me, this); // (never shown)
-		look.own = store.set.own; look.c = (uint32_t)store.set.colour; look.size = store.set.size;
+		look.own = store.set.own; look.drop = store.set.drop; look.looks = store.set.looks; look.c = (uint32_t)store.set.colour; look.size = store.set.size;
 		saver = std::make_unique<Saver> ([h = hwnd] (std::string id, bool ok) { PostMessageW (h, SAVED, ok, (LPARAM) new std::string (std::move (id))); });
 	}
-	~App () { empty (); saver.reset (); }
+	~App () { empty (); saver.reset (); Reader::stop (); }
 	HWND hwnd = nullptr; Store store; bool testing = false;
 
 	void start (bool quiet)
@@ -71,7 +72,7 @@ public:
 
 private:
 	Look look; fs::path cache; std::unique_ptr<Saver> saver; NOTIFYICONDATAW icon {}; UINT taskbar = RegisterWindowMessageW (L"TaskbarCreated");
-	std::vector<std::unique_ptr<Surface>> windows; Overlay* overlay = nullptr; Preview* preview = nullptr; Count* count = nullptr; bool webHidden = false, hearing = false, failed[7] {};
+	std::vector<std::unique_ptr<Surface>> windows; Overlay* overlay = nullptr; Preview* preview = nullptr; Count* count = nullptr; bool webHidden = false, hearing = false, failed[KEYS] {};
 	Shot now; Picture nowImage; // the newest shot, while its preview is up
 	std::vector<std::string> bin; // about to go to the Recycle Bin
 
@@ -81,7 +82,7 @@ private:
 	// ---------- Shortcuts and the clock ----------
 	void listen (bool on)
 	{
-		for (int i = 0; i < 7; i++) { UnregisterHotKey (hwnd, i + 1); const Keys k = store.set.keys[i]; failed[i] = on && k.vk && !RegisterHotKey (hwnd, i + 1, k.mod | MOD_NOREPEAT, k.vk); if (on && k == Keys {VK_SNAPSHOT, 0} && !testing && snipping ()) failed[i] = true; } // (Windows would open its own instead)
+		for (int i = 0; i < KEYS; i++) { UnregisterHotKey (hwnd, i + 1); const Keys k = store.set.keys[i]; failed[i] = on && k.vk && !RegisterHotKey (hwnd, i + 1, k.mod | MOD_NOREPEAT, k.vk); if (on && k == Keys {VK_SNAPSHOT, 0} && !testing && snipping ()) failed[i] = true; } // (Windows would open its own instead)
 	}
 	void tray (DWORD what)
 	{
@@ -93,7 +94,7 @@ private:
 	void tell (const std::wstring& title, const std::wstring& text) { if (testing) return; auto n = icon; n.uFlags = NIF_INFO; wcsncpy (n.szInfoTitle, title.c_str (), 63); wcsncpy (n.szInfo, text.c_str (), 255); n.dwInfoFlags = NIIF_USER; Shell_NotifyIconW (NIM_MODIFY, &n); }
 	void menu ()
 	{
-		const auto k = [this] (int i) { return keysShort (store.set.keys[i]); }; std::vector<Menu::Row> r {{L"Choose an area", k (0), [this] { soon (0); }, 1}, {L"This window", k (1), [this] { soon (1); }}, {L"Whole screen", k (2), [this] { soon (2); }}};
+		const auto k = [this] (int i) { return keysShort (store.set.keys[i]); }; std::vector<Menu::Row> r {{L"Choose an area", k (0), [this] { soon (0); }, 1}, {L"This window", k (1), [this] { soon (1); }}, {L"Whole screen", k (2), [this] { soon (2); }}, {L"Copy text", k (7), [this] { soon (7); }}};
 		if (store.set.last.w > 0) r.push_back ({L"Same area again", k (3), [this] { soon (3); }});
 		r.push_back ({L"In 3 seconds", k (4), [this] { timer (); }}); r.push_back ({L"Your shots", k (6), [this] { pages (L"shots"); }, 2}); r.push_back ({L"Settings", L"", [this] { pages (L"settings"); }}); r.push_back ({L"Quit", L"", [this] { DestroyWindow (hwnd); }, 3});
 		auto m = std::make_unique<Menu> (r); auto* p = own (std::move (m)); p->show (); gone ();
@@ -139,23 +140,27 @@ private:
 		if (what == 6) { pages (L"shots"); return; }
 		Desk d = grab (store.set.pointer, store.set.hdr); POINT p; GetCursorPos (&p); p.x -= d.x; p.y -= d.y;
 		Box last = store.set.last; if (last.w > 0) { last.x -= d.x; last.y -= d.y; last = last.cut ({0, 0, d.image->w, d.image->h}); }
-		if (what == 0 || (what == 3 && last.w < 1))
+		if (what == 0 || what == 7 || (what == 3 && last.w < 1))
 		{
-			auto o = std::make_unique<Overlay> (look = remembered (), overlayOut ()); overlay = own (std::move (o)); if (!overlay->choose (std::move (d), last)) { overlay = nullptr; back (); } return;
+			auto o = std::make_unique<Overlay> (look = remembered (), overlayOut ()); overlay = own (std::move (o)); if (!overlay->choose (std::move (d), last, what == 7)) { overlay = nullptr; back (); } return;
 		}
 		Shot s; s.kind = what == 1 ? L"Window" : what == 2 ? L"Screen" : L"Area"; s.area = d.monitorAt (p.x, p.y).box;
 		const Window* w = what == 1 && d.front >= 0 ? &d.windows[(size_t)d.front] : nullptr; if (what == 3) { s.area = last; w = d.windowAt (last.x + last.w / 2, last.y + last.h / 2); } else if (w) s.area = w->box; else if (what == 1) s.kind = L"Screen";
 		if (w) { s.title = w->title; s.app = w->app; }
-		s.desk = std::move (d); Image i = crop (*s.desk.image, s.area); deliver (std::move (s), std::move (i), Then::copy, true);
+		s.desk = std::move (d); Image i = crop (*s.desk.image, s.area); if (look.drop.always) { Beside x; const auto get = [] (const std::wstring& f, bool clear) { Picture p; if (!f.empty ()) { p = std::make_shared<const Image> (decode (readFile (f), clear)); if (!*p) p = {}; } return p; }; if (look.drop.fill == Backdrop::own) x.picture = get (look.drop.picture, false); x.logo = get (look.drop.logo, true); if (look.drop.two) x.second = earlier (""); i = onBackdrop (i, look.drop, x, look.drop.size == Backdrop::typed ? 1 : s.desk.monitorAt (s.area.x + s.area.w / 2, s.area.y + s.area.h / 2).scale); }
+		deliver (std::move (s), std::move (i), Then::copy, true);
 	}
 	Look remembered () const { Look l = look; l.magnifier = store.set.magnifier; l.tool = Tool::move; return l; }
 	Overlay::Out overlayOut ()
 	{
 		Overlay::Out o; o.done = [this] (Shot s, Image i, Then t) { deliver (std::move (s), std::move (i), t, false); }; o.timer = [this] { timer (); }; o.copyText = [this] (std::wstring t) { nabbshot::copyText (hwnd, t); };
-		o.closed = [this] { overlay = nullptr; store.set.own = look.own; store.set.colour = (int)look.c; store.set.size = look.size; store.keep (); back (); gone (); };
+		o.openLink = [] (std::wstring t) { if (isLink (t)) ShellExecuteW (nullptr, L"open", t.c_str (), nullptr, nullptr, SW_SHOWNORMAL); }; o.earlier = [this] (const std::string& id) { return earlier (id); };
+		o.words = [this] (std::wstring t) { auto n = std::make_unique<Note> (L"Text copied", t); own (std::move (n))->show (); };
+		o.closed = [this] { overlay = nullptr; store.set.own = look.own; store.set.drop = look.drop; store.set.looks = look.looks; store.set.colour = (int)look.c; store.set.size = look.size; store.keep (); back (); gone (); };
 		return o;
 	}
 	void back () { if (webHidden) { webHidden = false; web::hide (false); } } // (Your shots steps aside for a new one)
+	Picture earlier (const std::string& notThis) const { for (const auto& e : store.all ()) if (e.id != notThis && !store.writing.count (e.id) && std::find (bin.begin (), bin.end (), e.id) == bin.end ()) if (auto p = load (e)) return p; return {}; }
 	void timer ()
 	{
 		if (count || overlay) return;
@@ -217,6 +222,15 @@ private:
 	static fs::path temporary () { wchar_t t[MAX_PATH + 1]; GetTempPathW (MAX_PATH, t); return fs::path (t) / L"Nabbshot"; }
 	static void clean () { std::error_code no; const auto old = fs::file_time_type::clock::now () - std::chrono::hours (24); for (fs::directory_iterator i (temporary (), no), end; !no && i != end; i.increment (no)) if (i->path ().extension () == L".png" && i->last_write_time (no) < old) { std::error_code e; fs::remove (i->path (), e); } } // (copies made for dragging)
 
+	// ---------- The words in your shots, to find them by ----------
+	std::set<std::string> asked; bool able = true;
+	void read (const Entry& e) // when there's nothing better to do
+	{
+		if (!store.set.words || !able || testing || e.until || store.known (e.id) || !asked.insert (e.id).second) return;
+		Reader::get ().ask ({nullptr, {}, true, false, [h = hwnd, id = e.id] (Reading r) { auto* p = new std::pair<std::string, std::wstring> (id, r.able ? textOf (r.words, 0, r.words.size (), true) : L""); if (!PostMessageW (h, WORDS, r.able, (LPARAM)p)) delete p; }, [f = store.at (e)] { return std::make_shared<const Image> (decode (readFile (f))); }}, false);
+	}
+	void readAll () { int n = 0; for (const auto& e : store.all ()) if (!store.writing.count (e.id) && !store.known (e.id) && n++ < 300) read (e); }
+
 	// ---------- Your shots and Settings ----------
 	Picture load (const Entry& e) const { auto i = std::make_shared<const Image> (decode (readFile (store.at (e)))); return *i ? i : nullptr; }
 	Shot shotOf (const Entry& e, const Picture& p) const { Shot s; s.desk.image = p; s.area = {0, 0, p->w, p->h}; s.title = wide (e.title); s.app = wide (e.app); s.kind = wide (e.kind); s.id = e.id; return s; }
@@ -234,11 +248,11 @@ private:
 	void state ()
 	{
 		if (!web::isOpen ()) return;
-		const auto& s = store.set; json k = json::array (), l = json::array (); for (int i = 0; i < 7; i++) k.push_back ({{"text", utf8 (keysName (s.keys[i]))}, {"set", s.keys[i].vk != 0}, {"failed", failed[i]}});
+		const auto& s = store.set; json k = json::array (), l = json::array (); for (int i = 0; i < KEYS; i++) k.push_back ({{"text", utf8 (keysName (s.keys[i]))}, {"set", s.keys[i].vk != 0}, {"failed", failed[i]}});
 		for (const auto& e : store.all ()) if (std::find (bin.begin (), bin.end (), e.id) == bin.end ()) l.push_back ({{"id", e.id}, {"title", e.title}, {"app", e.app}, {"kind", e.kind}, {"at", e.at}, {"w", e.w}, {"h", e.h}, {"file", utf8 (fs::path (e.file).filename ().wstring ())}, {"ready", !store.writing.count (e.id)}, {"until", e.until}});
 		std::wstring f = store.folder ().wstring (); const std::wstring me = special (FOLDERID_Profile).wstring (); if (!me.empty () && f.rfind (me + L"\\", 0) == 0) f = f.substr (me.size () + 1);
 		SYSTEMTIME t; GetLocalTime (&t); const std::wstring sample = fileName (s.name, L"Nabbit", L"Charts", t, 1000, 682) + Store::ending (s.kind);
-		web::send ({{"t", "state"}, {"version", NABBSHOT_VERSION}, {"keys", k}, {"shots", l}, {"bin", bin.size ()}, {"folder", utf8 (f)}, {"sample", utf8 (sample)}, {"set", {{"copy", s.copy}, {"keepCopies", s.keepCopies}, {"preview", s.preview}, {"sound", s.sound}, {"magnifier", s.magnifier}, {"pointer", s.pointer}, {"hdr", s.hdr}, {"startup", s.startup}, {"kind", (int)s.kind}, {"name", utf8 (s.name)}}}});
+		web::send ({{"t", "state"}, {"version", NABBSHOT_VERSION}, {"keys", k}, {"shots", l}, {"bin", bin.size ()}, {"folder", utf8 (f)}, {"sample", utf8 (sample)}, {"set", {{"copy", s.copy}, {"keepCopies", s.keepCopies}, {"preview", s.preview}, {"sound", s.sound}, {"magnifier", s.magnifier}, {"pointer", s.pointer}, {"hdr", s.hdr}, {"startup", s.startup}, {"words", s.words}, {"kind", (int)s.kind}, {"name", utf8 (s.name)}}}});
 	}
 	void newFolder ()
 	{
@@ -253,21 +267,23 @@ private:
 		const auto word = [&] (const char* k) { const auto i = j.find (k); return i != j.end () && i->is_string () ? i->get<std::string> () : std::string (); }; const auto yes = [&] (const char* k) { const auto i = j.find (k); return i != j.end () && i->is_boolean () && i->get<bool> (); };
 		const std::string t = word ("t"), id = word ("id"); const Entry* e = id.empty () ? nullptr : store.find (id);
 		if (t == "closed") { if (hearing) { hearing = false; listen (true); } empty (); return; }
-		if (t == "hello") { store.look (); state (); }
+		if (t == "hello") { store.look (); state (); readAll (); }
+		else if (t == "find") { json a = json::object (); if (const auto q = j.find ("words"); q != j.end () && q->is_array ()) for (const auto& x : *q) if (x.is_string () && a.size () < 12) a[x.get<std::string> ()] = store.saying (wide (x.get<std::string> ())); web::send ({{"t", "found"}, {"by", a}}); }
 		else if (t == "set")
 		{
-			auto& s = store.set; const std::string k = word ("key"); const std::pair<const char*, bool*> flags[] = {{"copy", &s.copy}, {"keepCopies", &s.keepCopies}, {"preview", &s.preview}, {"sound", &s.sound}, {"magnifier", &s.magnifier}, {"pointer", &s.pointer}, {"hdr", &s.hdr}, {"startup", &s.startup}};
+			auto& s = store.set; const std::string k = word ("key"); const std::pair<const char*, bool*> flags[] = {{"copy", &s.copy}, {"keepCopies", &s.keepCopies}, {"preview", &s.preview}, {"sound", &s.sound}, {"magnifier", &s.magnifier}, {"pointer", &s.pointer}, {"hdr", &s.hdr}, {"startup", &s.startup}, {"words", &s.words}};
 			for (const auto& [n, f] : flags) if (k == n) *f = yes ("on");
 			if (k == "kind") { const auto i = j.find ("to"); if (i != j.end () && i->is_number_unsigned () && *i < 3) s.kind = (Kind)i->get<int> (); }
 			if (k == "name") { s.name = wide (word ("to")); if (s.name.size () > 200) s.name.resize (200); }
 			if (k == "startup") startWithWindows ();
+			if (k == "words") { if (s.words) readAll (); else store.forget (); }
 			store.keep (); state ();
 		}
 		else if (t == "hear") { hearing = yes ("on"); listen (!hearing); } // (so the keys can be typed)
 		else if (t == "keys")
 		{
 			const auto n = [&] (const char* k) { const auto i = j.find (k); return i != j.end () && i->is_number_unsigned () ? i->get<uint64_t> () : 999; }; const auto i = n ("i"), v = n ("vk"), m = n ("mod");
-			if (i < 7 && v < 256 && m < 16) { for (auto& o : store.set.keys) if (v && o == Keys {(UINT)v, (UINT)m}) o = {}; store.set.keys[i] = {(UINT)v, (UINT)m}; store.keep (); }
+			if (i < KEYS && v < 256 && m < 16) { for (auto& o : store.set.keys) if (v && o == Keys {(UINT)v, (UINT)m}) o = {}; store.set.keys[i] = {(UINT)v, (UINT)m}; store.keep (); }
 			hearing = false; listen (true); state ();
 		}
 		else if (t == "printscreen") { takePrintScreen (); state (); }
@@ -281,6 +297,7 @@ private:
 		else if (t == "show") { PIDLIST_ABSOLUTE p = nullptr; if (SUCCEEDED (SHParseDisplayName (store.at (*e).c_str (), nullptr, &p, 0, nullptr))) { SHOpenFolderAndSelectItems (p, 0, nullptr, 0); CoTaskMemFree (p); } }
 		else if (const auto p = load (*e); !p) web::send ({{"t", "sorry"}, {"text", "That file couldn't be opened."}});
 		else if (t == "copy") web::send ({{"t", copy (p) ? "copied" : "sorry"}, {"id", id}, {"text", "Another program is using the clipboard. Try again."}});
+		else if (t == "text") Reader::get ().ask ({p, {0, 0, p->w, p->h}, true, true, [h = hwnd] (Reading r) { std::wstring w = textOf (r.words, 0, r.words.size ()); if (w.empty ()) for (const auto& q : r.codes) w += q.text + L" "; auto* x = new std::wstring (std::move (w)); if (!PostMessageW (h, WORDS + 1, r.able, (LPARAM)x)) delete x; }});
 		else if (t == "pin") pin (p, shotOf (*e, p));
 		else if (t == "edit") edit (shotOf (*e, p));
 		else if (t == "png")
@@ -295,7 +312,7 @@ private:
 		if (m == taskbar) { tray (NIM_ADD); return 0; }
 		switch (m)
 		{
-			case WM_HOTKEY: if (w >= 1 && w <= 7) take ((int)w - 1); return 0;
+			case WM_HOTKEY: if (w >= 1 && (int)w <= KEYS) take ((int)w - 1); return 0;
 			case TRAY: if (l == WM_LBUTTONUP) soon (0); else if (l == WM_RBUTTONUP) menu (); return 0;
 			case WM_RENDERFORMAT: if (onBoard) givePng (*onBoard); return 0;
 			case WM_RENDERALLFORMATS: if (onBoard && OpenClipboard (hwnd)) { if (GetClipboardOwner () == hwnd) givePng (*onBoard); CloseClipboard (); } return 0;
@@ -304,11 +321,13 @@ private:
 			case REAP: std::erase_if (windows, [this] (const auto& x) { return !x->hwnd && x.get () != overlay && x.get () != preview; }); if (count && std::none_of (windows.begin (), windows.end (), [this] (const auto& x) { return x.get () == count; })) count = nullptr; return 0;
 			case SAVED:
 			{
-				const std::unique_ptr<std::string> id ((std::string*)l); store.writing.erase (*id); if (w) before.erase (*id);
+				const std::unique_ptr<std::string> id ((std::string*)l); store.writing.erase (*id); if (w) { before.erase (*id); if (const Entry* e = store.find (*id)) read (*e); }
 				if (!w && before.count (*id)) { store.change (before[*id]); tell (L"It couldn't be saved", L"It's still in Temp Copies. Look at the folder in Nabbshot's settings."); }
 				else if (!w) { store.drop (*id); if (now.id == *id) now.id.clear (); if (preview) preview->say (L"It couldn't be saved"); else tell (L"It couldn't be saved", L"Look at the folder in Nabbshot's settings."); }
 				state (); return 0;
 			}
+			case WORDS + 1: { const std::unique_ptr<std::wstring> x ((std::wstring*)l); if (x->empty ()) web::send ({{"t", "sorry"}, {"text", w ? "No words found in it." : "Windows can't read words yet: add a language with text recognition in its settings."}}); else { nabbshot::copyText (hwnd, *x); web::send ({{"t", "sorry"}, {"text", "Its text is copied."}}); } return 0; }
+			case WORDS: { const std::unique_ptr<std::pair<std::string, std::wstring>> p ((std::pair<std::string, std::wstring>*)l); asked.erase (p->first); if (!w) able = false; else if (store.set.words) store.learn (p->first, p->second); return 0; }
 			case WM_TIMER: if (w == BIN) { empty (); state (); } else if (w == TEMP) { if (store.waiting () && store.expire (Store::clock ())) state (); } else if (w == SOON) { KillTimer (hwnd, SOON); take (next); } return 0;
 			case WM_ENDSESSION: if (w) { empty (); store.keep (); saver.reset (); } return 0;
 			case WM_DESTROY: listen (false); if (icon.hWnd) Shell_NotifyIconW (NIM_DELETE, &icon); web::close (); store.keep (); PostQuitMessage (0); return 0;
@@ -336,6 +355,13 @@ static void pictures (const fs::path& to, const fs::path& desktop, float scale)
 	look.tool = Tool::step; look.c = 0x39A0FF; o.mouse (748, 294); o.press (); o.release (); o.mouse (748, 328); o.press (); o.release (); look.tool = Tool::pix; drag (576, 347, 728, 379); look.tool = Tool::blur; drag (290, 420, 470, 450);
 	look.tool = Tool::circle; look.c = 0x3FD07A; drag (560, 520, 700, 590); look.tool = Tool::pen; look.c = 0xFFFFFF; o.mouse (590, 555); o.press (); for (int i = 0; i < 40; i++) o.mouse (590 + (float)i * 2, 555 + 12 * std::sin ((float)i / 3)); o.release ();
 	look.tool = Tool::arrow; look.c = colour::red; o.mouse (900, 800); see (L"2-draw.png"); if (scale == 1) { o.mouse (180, 407); o.press (); see (L"2-colour.png"); o.key (VK_RETURN, false, false); }
+	{ // The other tools, picking words, and backdrops
+		Overlay q (look, {}); const auto pic = [&] (const wchar_t* n) { put (n, picture (image->w, image->h, [&] (Canvas& c) { q.drawOn (c); })); }; const auto pull = [&] (float a, float b, float c, float e) { q.mouse (a, b); q.press (); q.mouse ((a + c) / 2, (b + e) / 2); q.mouse (c, e); q.release (); };
+		q.setUp (d, {}, scale); pull (250, 130, 1064, 632); look.tool = Tool::spot; look.alts[0] = true; pull (252, 278, 512, 380); look.alts[0] = false; pull (800, 205, 1032, 448); look.tool = Tool::erase; look.size = 2; pull (572, 293, 730, 293); look.size = 1; look.tool = Tool::zoom; look.c = 0xFFD23F; pull (360, 290, 640, 480); look.tool = Tool::ruler; look.c = 0x2CC9C0; pull (802, 470, 1028, 470); look.tool = Tool::arrow; look.c = colour::red; pull (560, 560, 420, 420); q.key ('V', false, false); q.mouse (490, 490); q.press (); q.release (); pull (490, 490, 450, 540); q.mouse (900, 800); pic (L"7-tools.png");
+		look.tool = Tool::cut; look.alts[2] = true; pull (500, 520, 505, 600); q.mouse (900, 800); pic (L"7-cut.png"); Hidden g (image, scale); put (L"7-shot.png", finished (*image, q.area (), q.ink (), g));
+		q.setUp (d, {}, scale); pull (250, 196, 788, 632); q.key ('W', false, false); Reading r; int line = 0; for (const auto& [t, x, y, w] : std::initializer_list<std::tuple<const wchar_t*, int, int, int>> {{L"DECEMBER", 9, 10, 158}, {L"2026", 176, 10, 78}, {L"Neon", 64, 84, 26}, {L"Static", 94, 84, 38}, {L"Studio", 64, 98, 36}, {L"B", 104, 98, 8}, {L"38", 124, 98, 14}, {L"plays", 142, 98, 28}, {L"Static", 64, 118, 38}, {L"Bloom", 106, 118, 32}, {L"Hollow", 64, 132, 36}, {L"Arcade", 104, 132, 36}}) { static int lastY = -1; if (y != lastY) line++; lastY = y; r.words.push_back ({t, {x, y, w, y < 20 ? 20 : 10}, line}); } r.codes = {{L"https://github.com/N0lSES/Nabbshot", L"QR Code", {300, 200, 90, 90}}}; q.heard (Overlay::theWords, r); pull (320, 285, 380, 300); q.mouse (900, 800); pic (L"8-words.png"); q.key (VK_ESCAPE, false, false);
+		look.drop = {}; q.key ('G', false, false); q.mouse (900, 30); pic (L"9-backdrop.png"); look.drop.fill = Backdrop::gradient; look.drop.blend = 5; look.drop.bar = look.drop.mark = true; look.drop.name = L"matt_404"; look.drop.size = Backdrop::wide; look.drop.shadow = 80; look.looks = {look.drop, {}}; look.looks[1].fill = Backdrop::plain; look.looks[1].colour = 0x39A0FF; q.key ('G', false, false); q.key ('G', false, false); q.mouse (900, 30); pic (L"9-look.png"); look.drop = {}; look.looks.clear (); look.alts[2] = false;
+	}
 	Hidden h (image, scale); const auto shot = std::make_shared<const Image> (finished (*image, o.area (), o.ink (), h)); put (L"3-shot.png", *shot);
 	Preview p (shot, L"Copied and saved", {}); p.setUp (scale); put (L"4-preview.png", picture (p.size ().w, p.size ().h, [&] (Canvas& c) { p.drawOn (c); }));
 	Menu m ({{L"Choose an area", L"PrtSc", {}, 1}, {L"This window", L"Alt PrtSc", {}}, {L"Whole screen", L"Shift PrtSc", {}}, {L"In 3 seconds", L"", {}}, {L"Your shots", L"", {}, 2}, {L"Settings", L"", {}}, {L"Quit", L"", {}, 3}}); m.setUp (scale); put (L"5-menu.png", picture (m.size ().w, m.size ().h, [&] (Canvas& c) { m.drawOn (c); }));

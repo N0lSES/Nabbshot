@@ -27,8 +27,9 @@ std::wstring keysShort (Keys k) { return together (k, L" ", true); }
 
 json Settings::toJson () const
 {
-	json k = json::object (); for (int i = 0; i < 7; i++) k[ACTIONS[i]] = {keys[i].vk, keys[i].mod};
-	return {{"keys", k}, {"copy", copy}, {"keepCopies", keepCopies}, {"preview", preview}, {"sound", sound}, {"magnifier", magnifier}, {"pointer", pointer}, {"hdr", hdr}, {"startup", startup}, {"welcomed", welcomed}, {"kind", (int)kind}, {"folder", utf8 (folder)}, {"name", utf8 (name)}, {"colour", colour}, {"size", size}, {"own", own}, {"last", {last.x, last.y, last.w, last.h}}};
+	json k = json::object (); for (int i = 0; i < KEYS; i++) k[ACTIONS[i]] = {keys[i].vk, keys[i].mod};
+	json l = json::array (); for (const auto& x : looks) l.push_back (x.toJson ());
+	return {{"keys", k}, {"copy", copy}, {"keepCopies", keepCopies}, {"preview", preview}, {"sound", sound}, {"magnifier", magnifier}, {"pointer", pointer}, {"hdr", hdr}, {"startup", startup}, {"welcomed", welcomed}, {"kind", (int)kind}, {"folder", utf8 (folder)}, {"name", utf8 (name)}, {"colour", colour}, {"size", size}, {"own", own}, {"words", words}, {"drop", drop.toJson ()}, {"looks", l}, {"last", {last.x, last.y, last.w, last.h}}};
 }
 void Settings::fromJson (const json& j)
 {
@@ -36,12 +37,12 @@ void Settings::fromJson (const json& j)
 	const auto flag = [&] (const char* n, bool& b) { if (const auto i = j.find (n); i != j.end () && i->is_boolean ()) b = i->get<bool> (); };
 	const auto num = [&] (const char* n, int lo, int hi, int& v) { if (const auto i = j.find (n); i != j.end () && i->is_number_integer ()) { const auto x = i->get<int64_t> (); if (x >= lo && x <= hi) v = (int)x; } };
 	const auto text = [&] (const char* n, std::wstring& s) { if (const auto i = j.find (n); i != j.end () && i->is_string ()) s = wide (i->get<std::string> ()); };
-	flag ("copy", copy); flag ("keepCopies", keepCopies); flag ("preview", preview); flag ("sound", sound); flag ("magnifier", magnifier); flag ("pointer", pointer); flag ("hdr", hdr); flag ("startup", startup); flag ("welcomed", welcomed);
+	flag ("copy", copy); flag ("keepCopies", keepCopies); flag ("preview", preview); flag ("sound", sound); flag ("magnifier", magnifier); flag ("pointer", pointer); flag ("hdr", hdr); flag ("startup", startup); flag ("welcomed", welcomed); flag ("words", words); if (const auto i = j.find ("drop"); i != j.end ()) drop.fromJson (*i); if (const auto i = j.find ("looks"); i != j.end () && i->is_array ()) { looks.clear (); for (const auto& x : *i) if (looks.size () < 6) { looks.emplace_back (); looks.back ().fromJson (x); } }
 	int k = (int)kind; num ("kind", 0, 2, k); kind = (Kind)k; num ("colour", 0, 0xFFFFFF, colour); num ("size", 0, 2, size); text ("folder", folder); text ("name", name);
 	if (!folder.empty () && !fs::path (folder).is_absolute ()) folder.clear ();
 	if (const auto i = j.find ("last"); i != j.end () && i->is_array () && i->size () == 4) { bool ok = true; int v[4] {}; for (int n = 0; n < 4; n++) if ((*i)[(size_t)n].is_number_integer ()) v[n] = (*i)[(size_t)n].get<int> (); else ok = false; if (ok) last = {v[0], v[1], v[2], v[3]}; }
 	if (const auto i = j.find ("own"); i != j.end () && i->is_array ()) { own.clear (); for (const auto& c : *i) if (c.is_number_unsigned () && c.get<uint64_t> () <= 0xFFFFFF && own.size () < 4) own.push_back (c.get<uint32_t> ()); }
-	if (const auto i = j.find ("keys"); i != j.end () && i->is_object ()) for (int n = 0; n < 7; n++) if (const auto q = i->find (ACTIONS[n]); q != i->end () && q->is_array () && q->size () == 2 && (*q)[0].is_number_unsigned () && (*q)[1].is_number_unsigned ()) { const auto v = (*q)[0].get<uint64_t> (), m = (*q)[1].get<uint64_t> (); if (v < 256 && m < 16) keys[n] = {(UINT)v, (UINT)m}; }
+	if (const auto i = j.find ("keys"); i != j.end () && i->is_object ()) for (int n = 0; n < KEYS; n++) if (const auto q = i->find (ACTIONS[n]); q != i->end () && q->is_array () && q->size () == 2 && (*q)[0].is_number_unsigned () && (*q)[1].is_number_unsigned ()) { const auto v = (*q)[0].get<uint64_t> (), m = (*q)[1].get<uint64_t> (); if (v < 256 && m < 16) keys[n] = {(UINT)v, (UINT)m}; }
 }
 
 std::wstring fileName (const std::wstring& pattern, const std::wstring& app, const std::wstring& title, const SYSTEMTIME& t, int w, int h)
@@ -63,10 +64,16 @@ static void put (const fs::path& p, const json& j) { const auto s = j.dump (1, '
 Store::Store (fs::path d, fs::path h) : data (std::move (d)), home (std::move (h))
 {
 	if (const auto j = load (data / L"settings.json"); !j.is_discarded ()) set.fromJson (j);
+	if (const auto w = load (data / L"words.json"); w.is_object ()) for (const auto& [id, t] : w.items ()) if (t.is_string ()) said[id] = wide (t.get<std::string> ());
 	const auto j = load (data / L"shots.json"); if (!j.is_array ()) return;
 	for (const auto& e : j) try { Entry x {e.at ("id"), e.value ("title", ""), e.value ("app", ""), e.value ("kind", ""), e.at ("at"), e.value ("w", 0), e.value ("h", 0), wide (e.at ("file").get<std::string> ()), e.value ("until", (int64_t)0)}; if (!x.id.empty () && !x.file.empty ()) list.push_back (std::move (x)); } catch (const json::exception&) { /* a line that makes no sense is left out */ }
 }
 void Store::keep () const { put (data / L"settings.json", set.toJson ()); }
+void Store::keepWords () const { json j = json::object (); for (const auto& [id, t] : said) j[id] = utf8 (t); put (data / L"words.json", j); }
+static std::wstring lower (std::wstring t) { if (!t.empty ()) CharLowerBuffW (t.data (), (DWORD)t.size ()); return t; }
+void Store::learn (const std::string& id, const std::wstring& t) { if (!find (id)) return; std::wstring w = lower (t); for (auto& c : w) if (c < 32) c = L' '; if (w.size () > 6000) w.resize (6000); said[id] = w; std::erase_if (said, [this] (const auto& x) { return !find (x.first); }); keepWords (); }
+void Store::forget () { said.clear (); keepWords (); }
+std::vector<std::string> Store::saying (const std::wstring& word) const { std::vector<std::string> v; const std::wstring w = lower (word); if (w.empty ()) return v; for (const auto& [id, t] : said) if (t.find (w) != std::wstring::npos) v.push_back (id); return v; }
 void Store::keepList () const { json j = json::array (); for (const auto& e : list) j.push_back ({{"id", e.id}, {"title", e.title}, {"app", e.app}, {"kind", e.kind}, {"at", e.at}, {"w", e.w}, {"h", e.h}, {"file", utf8 (e.file)}}); for (size_t i = 0; i < list.size (); i++) if (list[i].until) j[i]["until"] = list[i].until; put (data / L"shots.json", j); }
 const wchar_t* const Store::TEMP = L"Temp Copies";
 int64_t Store::clock () { return std::chrono::duration_cast<std::chrono::seconds> (std::chrono::system_clock::now ().time_since_epoch ()).count (); }
@@ -101,10 +108,10 @@ bool Store::expire (int64_t now)
 }
 void Store::change (const Entry& e) { for (auto& x : list) if (x.id == e.id) x = e; keepList (); }
 const Entry* Store::find (const std::string& id) const { for (const auto& e : list) if (e.id == id) return &e; return nullptr; }
-void Store::drop (const std::string& id, bool note) { std::erase_if (list, [&] (const Entry& e) { return e.id == id; }); if (note) keepList (); }
+void Store::drop (const std::string& id, bool note) { std::erase_if (list, [&] (const Entry& e) { return e.id == id; }); if (said.erase (id)) keepWords (); if (note) keepList (); }
 void Store::look ()
 {
-	std::error_code no; std::set<std::wstring> here; const auto low = [] (std::wstring s) { for (auto& c : s) c = (wchar_t)towlower (c); return s; };
+	std::error_code no; std::set<std::wstring> here; const auto low = [] (std::wstring s) { return lower (std::move (s)); };
 	if (!fs::exists (folder (), no)) return; // (perhaps a drive that isn't plugged in)
 	const size_t before = list.size (); std::erase_if (list, [&] (const Entry& e) { return !writing.count (e.id) && !fs::exists (at (e), no); }); bool changed = list.size () != before;
 	for (const auto& e : list) here.insert (low (e.file));

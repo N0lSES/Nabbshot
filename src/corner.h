@@ -47,6 +47,20 @@ private:
 	Picture image; Out out; Com<ID2D1Bitmap> shown; float zoom = 1, alpha = 1; bool drag = false, sliding = false; POINT grab {}; D2D1_RECT_F slider {};
 };
 
+class Note : public Surface // a few words in the corner, for a moment
+{
+public:
+	Note (std::wstring h, std::wstring t) : head (std::move (h)), text (std::move (t)) {}
+	bool show ();
+	void setUp (float scale) { s = scale; }
+	Box size () const;
+protected:
+	void paint (Canvas&) override;
+	bool message (UINT, WPARAM, LPARAM, LRESULT&) override;
+private:
+	std::wstring head, text; std::vector<std::wstring> lines () const;
+};
+
 class Count : public Surface // 3, 2, 1
 {
 public:

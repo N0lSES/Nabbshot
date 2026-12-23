@@ -6,9 +6,9 @@ const tell = (t, more) => host?.postMessage({ t, ...more });
 const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
 let state = { shots: [], keys: [], set: {} }, on = '', kind = 'All', hearing = -1, said = 0;
-const KEYS = ['Choose an area', 'This window', 'Whole screen', 'Same area again', 'Choose an area in 3 seconds', 'Pin the last shot', 'Open your shots'];
+const KEYS = ['Choose an area', 'This window', 'Whole screen', 'Same area again', 'Choose an area in 3 seconds', 'Pin the last shot', 'Open your shots', 'Copy the text in an area'];
 const AFTER = [['copy', 'Copy it'], ['keepCopies', 'Keep copied shots for good'], ['preview', 'Show the small preview'], ['sound', 'Play a sound']];
-const CAPTURE = [['magnifier', 'Show the magnifier'], ['pointer', 'Include the mouse pointer'], ['hdr', 'Correct colours on HDR screens'], ['startup', 'Start with Windows']];
+const CAPTURE = [['magnifier', 'Show the magnifier'], ['pointer', 'Include the mouse pointer'], ['hdr', 'Correct colours on HDR screens'], ['startup', 'Start with Windows'], ['words', 'Find shots by the words in them']];
 const KINDS = [['Small', 'Exactly the same picture in about half the space.'], ['PNG', 'Opens in everything, takes about twice the space.'], ['JPG', 'Loses a little quality. Best for photos and games.']];
 
 function go(page) { $('shots').hidden = page !== 'shots'; $('settings').hidden = page !== 'settings'; if (page !== 'settings') hear(-1); }
@@ -27,7 +27,7 @@ const left = (s) => `${Math.max(1, Math.ceil((s.until - Date.now() / 1000) / 60)
 const nameOf = (s) => s.title || s.app || (s.kind === 'Screen' ? 'Whole screen' : 'Shot');
 function seen() {
 	const words = $('find').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-	return state.shots.filter((s) => (kind === 'All' || (kind === 'Temp' ? s.until : s.kind === kind)) && words.every((w) => `${nameOf(s)} ${s.app} ${s.file} ${dayName(s.at)}`.toLowerCase().includes(w)));
+	return state.shots.filter((s) => (kind === 'All' || (kind === 'Temp' ? s.until : s.kind === kind)) && words.every((w) => found[w]?.has(s.id) || `${nameOf(s)} ${s.app} ${s.file} ${dayName(s.at)}`.toLowerCase().includes(w)));
 }
 const cards = new Map(); // kept from one look to the next, so the pictures don't blink
 function card(s) {
@@ -69,7 +69,8 @@ function show() {
 	for (const b of document.querySelectorAll('aside button')) b.disabled = !now.ready;
 }
 $('big').onload = () => { const s = state.shots.find((x) => x.id === on); if (s && !s.w) { s.w = $('big').naturalWidth; s.h = $('big').naturalHeight; $('big').dataset.src = cards.get(s.id).querySelector('img').dataset.src = `shot/${encodeURIComponent(s.id)}?${s.w}x${s.h}&${s.seen || 0}`; show(); } };
-$('find').oninput = show;
+let found = {}, wait = 0; // word → the shots that say it (the program looks)
+$('find').oninput = () => { show(); clearTimeout(wait); wait = setTimeout(() => { const words = $('find').value.trim().toLowerCase().split(/\s+/).filter((w) => w.length > 1).slice(0, 12); if (words.length) tell('find', { words }); }, 120); };
 $('new').onclick = () => tell('new');
 $('copy').onclick = () => tell('copy', { id: on });
 for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => tell(b.dataset.do, { id: on });
@@ -136,6 +137,7 @@ host?.addEventListener('message', (e) => {
 	const m = e.data;
 	if (m.t === 'page') go(m.page);
 	else if (m.t === 'state') { const was = new Map(state.shots.map((s) => [s.id, s])); state = m; for (const s of m.shots) { const o = was.get(s.id); s.seen = (o?.seen || 0) + (o && !o.ready && s.ready ? 1 : 0); if (!s.w && o?.w) { s.w = o.w; s.h = o.h; } } show(); settings(); bin(); }
+	else if (m.t === 'found') { found = Object.fromEntries(Object.entries(m.by).map(([w, ids]) => [w, new Set(ids)])); show(); }
 	else if (m.t === 'copied') { clearTimeout(copied); $('copy').textContent = 'COPIED'; copied = setTimeout(() => { $('copy').textContent = 'COPY'; }, 1500); }
 	else if (m.t === 'sorry') bar(m.text, false, 5000);
 });

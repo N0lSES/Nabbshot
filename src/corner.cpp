@@ -107,6 +107,29 @@ bool Pin::message (UINT m, WPARAM w, LPARAM, LRESULT& r)
 	}
 }
 
+std::vector<std::wstring> Note::lines () const // the first few, short enough to fit
+{
+	std::vector<std::wstring> v; std::wstring now; for (const wchar_t c : text + L"\n") { if (c == L'\r') continue; if (c == L'\n') { if (!now.empty ()) v.push_back (now); now.clear (); if (v.size () == 5) break; } else now += c == L'\t' ? L' ' : c; }
+	if (v.size () > 4) { v.resize (4); v.back () = L"\u2026"; } for (auto& t : v) if (t.size () > 42) { t.resize (41); t += L'\u2026'; }
+	return v;
+}
+Box Note::size () const { return {0, 0, (int)std::round (360 * s), (int)std::round ((46 + 20 * (float)lines ().size () + (text.empty () ? 0 : 6)) * s)}; }
+bool Note::show ()
+{
+	POINT p; GetCursorPos (&p); const auto all = monitors (); if (all.empty ()) return false;
+	const Monitor* m = &all[0]; for (const auto& a : all) if (a.box.has (p.x, p.y)) m = &a;
+	s = m->scale; MONITORINFO i {}; i.cbSize = sizeof i; Box w = m->box; if (GetMonitorInfoW (m->h, &i)) w = Box::of (i.rcWork);
+	Box b = size (); b.x = w.right () - b.w - (int)(24 * s); b.y = w.bottom () - b.h - (int)(18 * s); if (!create (L"Nabbshot note", b, WS_EX_TOPMOST | WS_EX_NOACTIVATE)) return false;
+	leaveOut (hwnd); drawNow (); ShowWindow (hwnd, SW_SHOWNOACTIVATE); SetTimer (hwnd, 1, 4000, nullptr); return true;
+}
+void Note::paint (Canvas& c)
+{
+	const Box z = size (); c.fill (rect (z), colour::bg); c.text (head, rect (16 * s, 4 * s, (float)z.w - 32 * s, 38 * s), 13 * s, colour::text, true);
+	float y = 40 * s; for (const auto& t : lines ()) { c.text (t, rect (16 * s, y, (float)z.w - 28 * s, 20 * s), 12 * s, colour::muted); y += 20 * s; }
+	c.frame (rect (z), colour::strong);
+}
+bool Note::message (UINT m, WPARAM, LPARAM, LRESULT& r) { r = 0; if (m == WM_MOUSEACTIVATE) { r = MA_NOACTIVATE; return true; } if (m == WM_TIMER || m == WM_LBUTTONUP || m == WM_RBUTTONUP) { close (); return true; } return false; }
+
 bool Count::show (const Monitor& m)
 {
 	s = m.scale; const int z = (int)(130 * s); if (!create (L"Nabbshot timer", {m.box.x + (m.box.w - z) / 2, m.box.y + (m.box.h - z) / 2, z, z}, WS_EX_TOPMOST | WS_EX_NOACTIVATE)) return false;

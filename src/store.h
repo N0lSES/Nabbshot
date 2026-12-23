@@ -2,7 +2,9 @@
 #pragma once
 #include "base.h"
 #include "image.h"
+#include "backdrop.h"
 #include <nlohmann/json.hpp>
+#include <map>
 #include <set>
 
 namespace nabbshot
@@ -11,14 +13,15 @@ using json = nlohmann::json;
 struct Keys { UINT vk = 0, mod = 0; bool operator== (const Keys&) const = default; };
 std::wstring keysName (Keys); // "Ctrl + Print Screen"
 std::wstring keysShort (Keys); // "Ctrl PrtSc"
-inline const char* const ACTIONS[] = {"area", "window", "screen", "again", "timer", "pin", "shots"};
+inline const char* const ACTIONS[] = {"area", "window", "screen", "again", "timer", "pin", "shots", "text"};
+inline constexpr int KEYS = 8;
 
 struct Settings
 {
-	Keys keys[7] = {{VK_SNAPSHOT, 0}, {VK_SNAPSHOT, MOD_ALT}, {VK_SNAPSHOT, MOD_SHIFT}, {VK_SNAPSHOT, MOD_CONTROL}, {}, {}, {}};
-	bool copy = true, keepCopies = false, preview = true, sound = false, magnifier = true, pointer = false, hdr = true, startup = true, welcomed = false;
+	Keys keys[KEYS] = {{VK_SNAPSHOT, 0}, {VK_SNAPSHOT, MOD_ALT}, {VK_SNAPSHOT, MOD_SHIFT}, {VK_SNAPSHOT, MOD_CONTROL}, {}, {}, {}, {}};
+	bool copy = true, keepCopies = false, preview = true, sound = false, magnifier = true, pointer = false, hdr = true, startup = true, welcomed = false, words = true;
 	Kind kind = Kind::webp; std::wstring folder, name = L"{app} {date} {time}";
-	int colour = 0xFF2A1F, size = 1; std::vector<uint32_t> own; Box last;
+	int colour = 0xFF2A1F, size = 1; std::vector<uint32_t> own; Box last; Backdrop drop; std::vector<Backdrop> looks;
 	json toJson () const; void fromJson (const json&);
 };
 struct Entry { std::string id, title, app, kind; int64_t at = 0; int w = 0, h = 0; std::wstring file; int64_t until = 0; }; // file: its name in the folder; at: seconds since 1970; until: a temporary copy, and when it goes (0: kept)
@@ -45,9 +48,12 @@ public:
 	void look (); // what's really in the folder: shots moved in or away by hand
 	const std::vector<Entry>& all () const { return list; } // newest first
 	static const wchar_t* ending (Kind k) { return k == Kind::webp ? L".webp" : k == Kind::png ? L".png" : L".jpg"; }
+	// The words in each kept shot, so it can be found by them
+	void learn (const std::string& id, const std::wstring& words); bool known (const std::string& id) const { return said.count (id) != 0; } std::vector<std::string> saying (const std::wstring& word) const; void forget ();
 	const fs::path data; std::set<std::string> writing; // (those whose files are on their way)
 private:
 	fs::path home; std::vector<Entry> list; int made = 0;
+	std::map<std::string, std::wstring> said; void keepWords () const;
 	void keepList () const; std::wstring freeName (const std::wstring& name, const wchar_t* end, const std::wstring& in) const;
 };
 } // namespace nabbshot

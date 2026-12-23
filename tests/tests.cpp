@@ -2,9 +2,12 @@
 #include "ink.h"
 #include "overlay.h"
 #include "store.h"
+#include "read.h"
 #include <cstdio>
+#include <cstring>
 
 using namespace nabbshot;
+extern const char* const QR;
 static int bad = 0, count = 0;
 #define IS(x) do { count++; if (!(x)) { bad++; printf ("NOT SO, line %d: %s\n", __LINE__, #x); } } while (0)
 
@@ -28,6 +31,40 @@ static void hiding ()
 	// What's hidden really isn't in the finished shot.
 	Shape s; s.t = Tool::pix; s.pts = {{24, 12}, {60, 48}}; auto pic = std::make_shared<const Image> (n); Hidden h (pic, 1); const Image f = finished (n, {10, 5, 60, 50}, {s}, h);
 	IS (f.w == 60 && f.h == 50); bool in = true, out = true; for (int y = 0; y < f.h; y++) for (int x = 0; x < f.w; x++) { const int a = x + 10, c = y + 5; if (a >= 24 && a < 60 && c >= 12 && c < 48) in = in && f.at (x, y) == h.pix ().at (a, c); else out = out && f.at (x, y) == n.at (a, c); } IS (in); IS (out);
+}
+static void changing ()
+{
+	// The eraser: flat and gently changing backgrounds come back as they were.
+	const Image flat (200, 120, 0xFF284868); Image soiled = flat; for (int y = 50; y < 60; y++) for (int x = 40; x < 150; x += 3) soiled.at (x, y) = 0xFFFFFFFF; auto pic = std::make_shared<const Image> (soiled); Hidden h (pic, 1); Shape e; e.t = Tool::erase; e.size = 1; e.pts = {{36, 55}, {155, 55}}; IS (same (finished (soiled, {0, 0, 200, 120}, {e}, h), flat));
+	Image ramp (300, 200); for (int y = 0; y < 200; y++) for (int x = 0; x < 300; x++) ramp.at (x, y) = 0xFF000000u | (uint32_t)(40 + x / 2) << 16 | (uint32_t)(30 + y / 2) << 8 | 90; Image dirty = ramp; for (int y = 80; y < 120; y++) for (int x = 100; x < 200; x++) dirty.at (x, y) = 0xFF000000; std::vector<uint8_t> mask (dirty.px.size ()); for (int y = 78; y < 122; y++) for (int x = 98; x < 202; x++) mask[(size_t)y * 300 + (size_t)x] = 1; heal (dirty, mask); int most = 0; for (size_t i = 0; i < ramp.px.size (); i++) for (int c = 0; c < 24; c += 8) most = std::max (most, std::abs ((int)((ramp.px[i] >> c) & 255) - (int)((dirty.px[i] >> c) & 255))); printf ("eraser on a gradient: %d of 255 off at most\n", most); IS (most <= 4);
+	std::vector<uint8_t> all (flat.px.size (), 1); Image k = flat; heal (k, all); IS (same (k, flat)); // (nothing to go by: left alone)
+	// Spotlights: lit parts untouched, the rest darker, and two of them don't cancel out.
+	const Image n = noise (120, 90); auto np = std::make_shared<const Image> (n); Hidden hn (np, 1); Shape a; a.t = Tool::spot; a.alt = true; a.pts = {{10, 10}, {60, 50}}; Shape b = a; b.pts = {{40, 30}, {90, 80}}; const Image l = finished (n, {0, 0, 120, 90}, {a, b}, hn); IS (l.at (20, 20) == n.at (20, 20) && l.at (50, 40) == n.at (50, 40) && l.at (80, 70) == n.at (80, 70)); IS ((l.at (110, 5) & 255) <= (n.at (110, 5) & 255) && l.at (110, 5) != n.at (110, 5));
+	// Cutting: rows go, the rest closes up; never everything; overlapping cuts count once.
+	Shape c; c.t = Tool::cut; c.pts = {{30, 20}, {34, 50}}; Image o = finished (n, {0, 0, 120, 90}, {c}, hn); IS (o.w == 120 && o.h == 60 && o.at (7, 19) == n.at (7, 19) && o.at (7, 20) == n.at (7, 50) && o.at (119, 59) == n.at (119, 89)); Shape c2 = c; c2.pts = {{0, 40}, {1, 60}}; Shape v = c; v.pts = {{100, 5}, {130, 9}}; o = finished (n, {0, 0, 120, 90}, {c, c2, v}, hn); IS (o.w == 100 && o.h == 50); IS (finishedSize ({0, 0, 120, 90}, {c, c2, v}) == (Box {0, 0, 100, 50})); c.pts = {{0, -9}, {5, 500}}; IS (finished (n, {0, 0, 120, 90}, {c}, hn).h == 90); c.pts = {{30, 20}, {34, 50}}; c.alt = true; o = finished (n, {10, 10, 100, 70}, {c}, hn); IS (o.w == 100 && o.h == 40);
+}
+static void setting ()
+{
+	const Image n = noise (200, 100); Backdrop b; b.fill = Backdrop::plain; b.colour = 0x123456; b.pad = 10; b.round = 30; b.shadow = 0; Image o = onBackdrop (n, b, {}, 1); const int x = (o.w - 200) / 2, y = (o.h - 100) / 2; IS (x > 5 && y == x && o.at (0, 0) == 0xFF123456 && o.at (x, y) == 0xFF123456 && o.at (x + 100, y + 50) == n.at (100, 50)); IS (backdropSize ({0, 0, 200, 100}, b, {}, 1) == (Box {0, 0, o.w, o.h}));
+	b.pad = 0; b.round = 0; IS (same (onBackdrop (n, b, {}, 1), n)); b.pad = 10; b.shadow = 100; o = onBackdrop (n, b, {}, 1); IS ((o.at (o.w / 2, y + 103) & 255) < 0x56 && o.at (o.w / 2, y + 99) == n.at (o.w / 2 - x, 99));
+	b.size = Backdrop::square; o = onBackdrop (n, b, {}, 1); IS (o.w == o.h && o.w > 200); b.size = Backdrop::tall; o = onBackdrop (n, b, {}, 1); IS (std::abs (o.w * 16 - o.h * 9) <= 16); b.size = Backdrop::typed; b.w = 400; b.h = 300; o = onBackdrop (n, b, {}, 1); IS (o.w == 400 && o.h == 300 && o.at (200, 150) == n.at (100, 50)); b.w = 100; b.h = 80; o = onBackdrop (n, b, {}, 1); IS (o.w == 100 && o.h == 80); o = onBackdrop (n, b, {}, 0.5f); IS (o.w == 50 && o.h == 40);
+	b.size = Backdrop::fit; Beside two; two.second = std::make_shared<const Image> (noise (50, 50, 3)); b.two = true; b.bar = b.mark = true; b.name = L"me"; o = onBackdrop (n, b, two, 1); IS (o.w > 300); for (int f = 0; f < 4; f++) { b.fill = f; two.picture = two.second; IS ((bool)onBackdrop (n, b, two, 1.5f)); }
+	Backdrop c; c.fromJson (b.toJson ()); IS (c == b); c = {}; c.fromJson (nlohmann::json::parse (R"({"fill":9,"pad":-5,"w":999999,"name":7,"always":"yes","blend":55})")); IS (c == Backdrop {}); const Image s = resized (n, 200, 100); IS (same (s, n)); IS (resized (Image (90, 70, 0xFF102030), 31, 17).at (30, 16) == 0xFF102030); IS (resized (Image (9, 7, 0xFF102030), 40, 40).at (39, 39) == 0xFF102030);
+	Image red (100, 100, 0xFF202020); for (int i = 0; i < 3000; i++) red.px[(size_t)i] = 0xFFE02020; const auto two2 = coloursOf (red); IS (((two2.first >> 16) & 255) > ((two2.first >> 8) & 255) + 60); coloursOf (Image (1, 1)); 
+	// A logo can be see-through.
+	Backdrop m; m.fill = Backdrop::plain; m.colour = 0xFFFFFF; m.mark = true; m.shadow = 0; Beside lg; auto li = std::make_shared<Image> (24, 24, 0x00FF0000u); for (int i = 0; i < 24 * 12; i++) li->px[(size_t)i] = 0xFF0000FFu; lg.logo = li; o = onBackdrop (n, m, lg, 1); IS (o.at (o.w - 14 - 12, o.h - 14 - 4) == 0xFFFFFFFF && o.at (o.w - 14 - 12, o.h - 14 - 20) == 0xFF0000FF);
+}
+static void reading ()
+{
+	std::vector<Word> w {{L"total", {200, 52, 40, 12}, 3}, {L"Hello", {10, 10, 40, 12}, 0}, {L"there", {54, 11, 40, 12}, 0}, {L"next", {10, 50, 30, 12}, 1}, {L"far", {10, 100, 30, 12}, 2}}; arrange (w); IS (textOf (w, 0, 9) == L"Hello there\r\n\r\nnext\ttotal\r\n\r\nfar"); IS (textOf (w, 0, 9, true) == L"Hello there next total far"); IS (textOf ({}, 0, 0).empty ()); IS (textOf ({{L"exam-", {0, 0, 9, 9}, 0}, {L"ple", {0, 12, 9, 9}, 1}}, 0, 1, true) == L"example"); IS (textOf ({{L"\u65E5", {0, 0, 9, 9}, 0}, {L"\u672C", {10, 0, 9, 9}, 0}}, 0, 1) == L"\u65E5\u672C");
+	const auto hidden = [] (const std::wstring& line) { std::vector<Word> v; int x = 0; std::wstring now; for (const wchar_t c : line + L" ") if (c == L' ') { if (!now.empty ()) { v.push_back ({now, {x, 0, (int)now.size () * 7, 12}, 0}); x += (int)now.size () * 7 + 6; } now.clear (); } else now += c; std::wstring o; for (const Box& b : privateParts (v)) for (const auto& q : v) if (q.box == b) o += q.text + L"|"; return o; };
+	IS (hidden (L"write to jo.smith+x@mail.example.com today") == L"jo.smith+x@mail.example.com|"); IS (hidden (L"call +1 (555) 010-9999 now") == L"+1|(555)|010-9999|"); IS (hidden (L"card 4111 1111 1111 1111 ok") == L"4111|1111|1111|1111|"); IS (hidden (L"on 2026-12-23 at 17:42 we had 1,200 of 38 plays").empty ()); IS (hidden (L"build 51402842493").size () > 0); IS (hidden (L"ping 192.168.100.100").empty ()); IS (hidden (L"555-0199 maybe").empty ()); IS (hidden (L"(212) 555-0199") == L"(212)|555-0199|");
+	IS (isLink (L"https://a.b") && isLink (L"HTTP://x") && !isLink (L"file:///c:/x") && !isLink (L"javascript:alert(1)") && !isLink (L"https://") && !isLink (L"https://a b") && !isLink (L"WIFI:S:x;;"));
+	// A real QR code: "https://github.com/N0lSES/Nabbshot"
+	const int n = (int)std::sqrt ((double)strlen (QR)); Image q ((n + 8) * 4 + 60, (n + 8) * 4 + 40, 0xFFFFFFFF); for (int y = 0; y < n * 4; y++) for (int x = 0; x < n * 4; x++) if (QR[(y / 4) * n + x / 4] == '1') q.at (x + 46, y + 26) = 0xFF101010; const Reading r = readPicture (q, false, true); IS (r.codes.size () == 1 && r.codes[0].text == L"https://github.com/N0lSES/Nabbshot" && std::abs (r.codes[0].box.x - 46) < 8 && r.words.empty ()); IS (readPicture (noise (300, 200), false, true).codes.empty ()); IS (readPicture (Image (), true, true).words.empty ());
+	// Words, by Windows itself (where it can)
+	const Image page = picture (700, 160, [] (Canvas& c) { c.fill (rect (0, 0, 700, 160), 0xFFFFFF); c.text (L"Nabbshot reads this line", rect (20, 20, 660, 40), 24, 0x101010); c.text (L"and mail me@example.com too", rect (20, 80, 660, 40), 24, 0x101010); });
+	const Reading t = readPicture (page, true, false); if (!t.able) printf ("Windows can't read words here\n"); else { const auto s = textOf (t.words, 0, t.words.size ()); printf ("read: %s\n", utf8 (s).c_str ()); IS (s.find (L"reads this line") != std::wstring::npos && s.find (L"\r\n") != std::wstring::npos); if (!t.words.empty ()) IS (std::abs (t.words[0].box.x - 20) < 6 && std::abs (t.words[0].box.y + t.words[0].box.h / 2 - 40) < 10); }
 }
 static void colours ()
 {
@@ -65,6 +102,7 @@ static void keeping ()
 		writeFile (s.folder () / L"Temp Copies" / L"yours.png", d); { Store again (at / L"data2", at / L"shots2"); IS (again.waiting ()); again.writing.insert (t.id); IS (!again.expire (Store::clock () + 1801)); again.writing.clear (); IS (again.expire (Store::clock () + 1801) && !again.find (t.id) && !again.waiting ()); IS (!fs::exists (again.at (t), no) && fs::exists (again.at (n), no) && fs::exists (to, no) && fs::exists (again.folder () / L"Temp Copies" / L"yours.png", no)); }
 		Entry odd = n; odd.until = 5; s.change (odd); IS (!s.expire (Store::clock ()) && fs::exists (s.at (n), no)); // (a file that isn't in Temp Copies stays, whatever the list says)
 	}
+	{ Store s (at / L"data3", at / L"shots3"); const auto a = s.add (L"App", L"", "Area", 4, 4), b = s.add (L"App", L"", "Area", 4, 4); s.learn (a.id, L"Hello W\u00D6RLD\r\nagain"); s.learn (b.id, L""); s.learn ("nobody", L"hello"); IS (s.saying (L"w\u00F6rl") == (std::vector<std::string> {a.id}) && s.saying (L"zzz").empty () && s.saying (L"").empty () && s.known (b.id) && !s.known ("nobody")); Store again (at / L"data3", at / L"shots3"); IS (again.saying (L"hello").size () == 1); again.drop (a.id); IS (again.saying (L"hello").empty ()); again.forget (); IS (!again.known (b.id)); }
 	Settings z; z.fromJson (json::parse (R"({"keys":{"area":[999,1],"window":"no","screen":[65,99],"again":[-4,2]},"kind":77,"copy":"yes","folder":"..\\up","last":[1,2,"3",4],"name":5,"tool":-3,"size":99999999999})")); IS (z.toJson () == Settings ().toJson ()); z.fromJson (json::array ());
 	writeFile (at / L"data" / L"shots.json", {'[', '{', '}', ',', '5', ']'}); writeFile (at / L"data" / L"settings.json", {'{', '"'}); { Store s (at / L"data", at / L"shots"); IS (s.all ().empty ()); IS (s.set.copy); }
 	fs::remove_all (at, no);
@@ -85,7 +123,7 @@ static void using_ ()
 	o.key ('V', false, false); drag (150, 200, 170, 230); IS (o.ink ().front ().a ().x == 170 || o.ink ().front ().b ().x == 270); o.key (VK_DELETE, false, false); IS (o.ink ().size () == 3); o.key ('Z', true, false); IS (o.ink ().size () == 4); o.key ('Z', true, false); IS (o.ink ().front ().a ().x == 150);
 	draw (); o.key (VK_RETURN, false, false); IS (done == 1 && then == Then::copy && out.w == 300 && out.h == 300); IS (got.title == L"Top" && got.kind == L"Area" && got.ink.size () == 4);
 	// Opened again, bigger than there's room for: what's drawn lands in the same place on the picture.
-	Shot s; s.desk.image = pic; s.desk.monitors = {{{0, 0, 600, 500}, 1, true}}; s.area = {0, 0, 1000, 700}; s.id = "x"; o.setUp (s, {50, 40, 500, 350}, 1); look.tool = Tool::pix; drag (100, 90, 150, 140); draw (); IS (o.ink ().size () == 1 && std::abs (o.ink ()[0].a ().x - 100) < 1 && std::abs (o.ink ()[0].b ().y - 200) < 1); drag (560, 450, 580, 470); IS (o.area () == (Box {0, 0, 1000, 700}));
+	Shot s; s.desk.image = pic; s.desk.monitors = {{{0, 0, 600, 500}, 1, true}}; s.area = {0, 0, 1000, 700}; s.id = "x"; o.setUp (s, {50, 40, 500, 350}, 1); look.tool = Tool::pix; drag (100, 90, 150, 140); draw (); IS (o.ink ().size () == 1 && std::abs (o.ink ()[0].a ().x - 100) < 1 && std::abs (o.ink ()[0].b ().y - 200) < 1); drag (585, 20, 595, 60); IS (o.area () == (Box {0, 0, 1000, 700}));
 	o.key ('S', true, false); IS (done == 2 && then == Then::save && out.w == 1000 && got.id == "x" && out.at (0, 0) == pic->at (0, 0)); o.setUp (s, {50, 40, 500, 350}, 1); o.key (VK_F3, false, false); IS (then == Then::pin && same (out, *pic));
 	// Colours and thickness: left of the box, or right of it when there's no room.
 	look.c = colour::red; look.size = 1; look.tool = Tool::line; fresh (); drag (100, 100, 400, 500); draw (); click (36, 150); IS (look.c == 0xFFD23F && o.area () == (Box {100, 100, 300, 400})); draw (); click (73, 352); IS (look.size == 2); fresh (); drag (10, 100, 300, 500); draw (); click (334, 120); IS (look.c == colour::red && !o.picking ());
@@ -96,6 +134,21 @@ static void using_ ()
 	for (const uint32_t c : {0xFF2A1Fu, 0x000000u, 0xFFFFFFu, 0x123456u, 0x808080u, 0x00FF7Fu}) { float a = 0, b = 0, d2 = 0; toHsv (c, a, b, d2); const uint32_t e = fromHsv (a, b, d2); bool near_ = true; for (int k = 0; k < 24; k += 8) near_ = near_ && std::abs ((int)((c >> k) & 255) - (int)((e >> k) & 255)) <= 1; IS (near_); }
 	// Something drawn can be clicked and changed.
 	o.key ('V', false, false); click (225, 175); draw (); click (36, 150); IS (o.ink ()[0].c == 0xFFD23F); o.key ('Z', true, false); IS (o.ink ()[0].c == colour::red);
+	// Arrows bend by their middle, and any end can be moved.
+	fresh (); drag (100, 100, 700, 500); look.tool = Tool::arrow; drag (200, 200, 400, 200); o.key ('V', false, false); click (300, 200); drag (300, 200, 300, 260); IS (o.ink ()[0].bend.y > 55 && std::abs (o.ink ()[0].bend.x) < 5); drag (400, 200, 450, 300); IS (o.ink ()[0].b ().x == 450 && o.ink ()[0].b ().y == 300); draw (); o.key ('Z', true, false); o.key ('Z', true, false); IS (o.ink ()[0].bend.y == 0 && o.ink ()[0].b ().x == 400); IS (!o.ink ()[0].touches ({300, 260}, 6) && o.ink ()[0].touches ({300, 203}, 6));
+	// The magnifier: either end moves on its own, and the wheel zooms.
+	fresh (); drag (100, 100, 900, 600); o.key ('M', false, false); drag (200, 200, 500, 400); IS (o.ink ().size () == 1); o.key ('V', false, false); drag (500, 400, 600, 420); IS (o.ink ()[0].b ().x == 600 && o.ink ()[0].a ().x == 200); drag (200, 200, 230, 210); IS (o.ink ()[0].a ().x == 230 && o.ink ()[0].b ().x == 600); o.wheel (2); IS (o.ink ()[0].zoom == 3.f); draw ();
+	// Words: heard, picked by dragging, copied.
+	{
+		std::wstring said, whole; bool gone = false; Overlay q (look, {{}, {}, [&] { gone = true; }, [&] (std::wstring w) { said = w; }, {}, [&] (std::wstring w) { whole = w; }, {}}); const auto pull = [&] (float a, float b, float c, float e) { q.mouse (a, b); q.press (); q.mouse (c, e); q.release (); };
+		Reading r; r.words = {{L"one", {0, 0, 30, 12}, 0}, {L"two", {36, 0, 30, 12}, 0}, {L"three", {0, 20, 40, 12}, 1}, {L"me@home.org", {50, 20, 80, 12}, 1}}; r.codes = {{L"https://a.b/c", L"QR Code", {200, 100, 50, 50}}};
+		q.setUp (d, {}, 1); pull (100, 100, 400, 400); q.key ('W', false, false); IS (q.wording ()); q.heard (Overlay::theWords, r); picture (1000, 700, [&] (Canvas& c) { q.drawOn (c); }); pull (145, 105, 110, 125); IS (said == L"two\r\nthree"); q.key ('A', true, false); q.key ('C', true, false); IS (said == L"one two\r\nthree me@home.org"); q.key (VK_ESCAPE, false, false); IS (!q.wording () && !gone);
+		q.heard (Overlay::toHide, r); IS (q.ink ().size () == 1 && q.ink ()[0].t == Tool::pix && q.ink ()[0].a ().x < 150 && q.ink ()[0].b ().x > 230); q.key ('Z', true, false); IS (q.ink ().empty ()); q.heard (Overlay::justText, r); IS (whole == L"one two\r\nthree me@home.org");
+	}
+	// The backdrop is a step of its own; what comes out is the shot, set.
+	fresh (); drag (100, 100, 400, 300); look.drop = {}; look.drop.fill = Backdrop::plain; look.drop.colour = 0x39A0FF; look.drop.round = 0; look.drop.shadow = 0; o.key ('G', false, false); IS (o.setting ()); draw (); const int was_ = done; o.key (VK_ESCAPE, false, false); IS (!o.setting () && done == was_ && o.area () == (Box {100, 100, 300, 200})); o.key ('G', false, false); draw (); o.key (VK_RETURN, false, false);
+	IS (done == was_ + 1 && out.w > 300 && out.h > 200 && out.at (0, 0) == 0xFF39A0FF && out.at ((out.w - 300) / 2, (out.h - 200) / 2) == pic->at (100, 100) && out.at ((out.w - 300) / 2 + 299, (out.h - 200) / 2 + 199) == pic->at (399, 299));
+	look.drop.always = true; fresh (); drag (100, 100, 400, 300); o.key (VK_RETURN, false, false); IS (out.at (0, 0) == 0xFF39A0FF); o.setUp (s, {50, 40, 500, 350}, 1); o.key (VK_RETURN, false, false); IS (same (out, *pic)); look.drop = {};
 	// Every button does something without falling over, at every size.
 	for (const float z : {1.f, 1.5f, 3.f}) for (const Box b : {Box {0, 0, 1000, 700}, Box {2, 2, 9, 9}, Box {980, 680, 20, 20}, Box {0, 0, 1000, 40}}) { Desk q = d; q.monitors = {{{0, 0, 1000, 700}, z, true}}; o.setUp (q, {}, z); drag ((float)b.x, (float)b.y, (float)b.right (), (float)b.bottom ()); draw (); for (int x = 5; x < 1000; x += 105) for (int y = 5; y < 700; y += 62) { o.mouse ((float)x, (float)y); draw (); if ((x + y) % 7 == 0) { o.press (); o.release (); } if (o.picking ()) break; } }
 }
@@ -109,7 +162,11 @@ static void desk ()
 }
 int wmain ()
 {
-	setvbuf (stdout, nullptr, _IONBF, 0); OleInitialize (nullptr); IS (Ui::get ().fonts); const std::pair<const char*, void (*) ()> all[] = {{"files", files}, {"hiding", hiding}, {"colours", colours}, {"names", names}, {"keeping", keeping}, {"using", using_}, {"desk", desk}};
+	setvbuf (stdout, nullptr, _IONBF, 0); OleInitialize (nullptr); IS (Ui::get ().fonts); const std::pair<const char*, void (*) ()> all[] = {{"files", files}, {"hiding", hiding}, {"changing", changing}, {"setting", setting}, {"reading", reading}, {"colours", colours}, {"names", names}, {"keeping", keeping}, {"using", using_}, {"desk", desk}};
 	for (const auto& [n, f] : all) { printf ("%s\n", n); f (); }
 	printf ("%d checks, %d wrong\n", count, bad); return bad != 0;
 }
+
+// What the QR code in the tests looks like, row by row
+extern const char* const QR;
+const char* const QR = "1111111000101100100000111111110000010111100111001001000001101110100001011010000010111011011101000100111011000101110110111010100110100011001011101100000100011010001110010000011111111010101010101010111111100000000010001101111000000000101010100001101110000000100101111010100110011011000100100111011010110111001110111010111001111001010000111101001100100001001100110000011111100101110011001000101001001111001001011111101010001001000010110110011100110011110111011100101000000111000100111001101101011001001010010101010000110011011011001010000100110001011001101001101111110010101111111010101000110001000111011111100000000000010000100110110001011111111110010110100011101011011100000100101011001101000110111011101010101010010011111000110111010001011101100100110111101110101100101011110001110011000001000011000010111001001011111110101010001101110110011";

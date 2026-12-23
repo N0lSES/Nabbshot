@@ -9,7 +9,7 @@ Image blurred (const Image&, int radius);
 Image pixelated (const Image&, int block);
 enum class Kind { webp, png, jpg };
 std::vector<uint8_t> encode (const Image&, Kind); // webp: nothing lost, exactly the same picture in less space
-Image decode (const std::vector<uint8_t>&);
+Image decode (const std::vector<uint8_t>&, bool clear = false); // clear: keep how see-through each pixel is
 std::vector<uint8_t> readFile (const fs::path&);
 bool writeFile (const fs::path&, const std::vector<uint8_t>&);
 bool copyPicture (HWND owner, const Image&, bool pngLater = false); // pngLater: the owner makes the PNG when some program asks for one
