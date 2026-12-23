@@ -79,7 +79,7 @@ private:
 	// ---------- Shortcuts and the clock ----------
 	void listen (bool on)
 	{
-		for (int i = 0; i < 7; i++) { UnregisterHotKey (hwnd, i + 1); const Keys k = store.set.keys[i]; failed[i] = on && k.vk && !RegisterHotKey (hwnd, i + 1, k.mod | MOD_NOREPEAT, k.vk); }
+		for (int i = 0; i < 7; i++) { UnregisterHotKey (hwnd, i + 1); const Keys k = store.set.keys[i]; failed[i] = on && k.vk && !RegisterHotKey (hwnd, i + 1, k.mod | MOD_NOREPEAT, k.vk); if (on && k == Keys {VK_SNAPSHOT, 0} && !testing && snipping ()) failed[i] = true; } // (Windows would open its own instead)
 	}
 	void tray (DWORD what)
 	{
@@ -131,7 +131,7 @@ private:
 	// ---------- Taking a shot ----------
 	void take (int what)
 	{
-		if (overlay) { if (what == 0) overlay->close (); return; }
+		if (overlay) { if (what == 0) overlay->close (); return; } // (pressed again: never mind)
 		if (what == 4) { timer (); return; }
 		if (what == 5) { if (nowImage) pin (nowImage, now); else if (!store.all ().empty ()) pinEntry (store.all ().front ()); return; }
 		if (what == 6) { pages (L"shots"); return; }
@@ -139,7 +139,7 @@ private:
 		Box last = store.set.last; if (last.w > 0) { last.x -= d.x; last.y -= d.y; last = last.cut ({0, 0, d.image->w, d.image->h}); }
 		if (what == 0 || (what == 3 && last.w < 1))
 		{
-			auto o = std::make_unique<Overlay> (look = remembered (), overlayOut ()); overlay = own (std::move (o)); if (!overlay->choose (std::move (d), last)) overlay = nullptr; return;
+			auto o = std::make_unique<Overlay> (look = remembered (), overlayOut ()); overlay = own (std::move (o)); if (!overlay->choose (std::move (d), last)) { overlay = nullptr; back (); } return;
 		}
 		Shot s; s.kind = what == 1 ? L"Window" : what == 2 ? L"Screen" : L"Area"; s.area = d.monitorAt (p.x, p.y).box;
 		const Window* w = what == 1 && d.front >= 0 ? &d.windows[(size_t)d.front] : nullptr; if (what == 3) { s.area = last; w = d.windowAt (last.x + last.w / 2, last.y + last.h / 2); } else if (w) s.area = w->box; else if (what == 1) s.kind = L"Screen";
@@ -150,9 +150,10 @@ private:
 	Overlay::Out overlayOut ()
 	{
 		Overlay::Out o; o.done = [this] (Shot s, Image i, Then t) { deliver (std::move (s), std::move (i), t, false); }; o.timer = [this] { timer (); }; o.copyText = [this] (std::wstring t) { nabbshot::copyText (hwnd, t); };
-		o.closed = [this] { overlay = nullptr; store.set.tool = (int)look.tool; store.set.colour = (int)look.c; store.set.size = look.size; store.keep (); if (webHidden) { webHidden = false; web::hide (false); } gone (); };
+		o.closed = [this] { overlay = nullptr; store.set.tool = (int)look.tool; store.set.colour = (int)look.c; store.set.size = look.size; store.keep (); back (); gone (); };
 		return o;
 	}
+	void back () { if (webHidden) { webHidden = false; web::hide (false); } } // (Your shots steps aside for a new one)
 	void timer ()
 	{
 		if (count || overlay) return;

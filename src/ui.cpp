@@ -5,7 +5,7 @@
 
 namespace nabbshot
 {
-Ui& Ui::get () { static Ui u; return u; }
+Ui& Ui::get () { static Ui& u = *new Ui; return u; } // (never let go: Windows' own parts may be gone before the program is)
 Ui::Ui ()
 {
 	D2D1CreateFactory (D2D1_FACTORY_TYPE_MULTI_THREADED, __uuidof (ID2D1Factory), nullptr, d2d.out ());
