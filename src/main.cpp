@@ -1,5 +1,5 @@
 // Nabbshot: sits by the clock and waits for its shortcuts. Everything stays on this computer.
-#include "float.h"
+#include "corner.h"
 #include "grab.h"
 #include "overlay.h"
 #include "store.h"

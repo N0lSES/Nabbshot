@@ -15,7 +15,7 @@ FetchContent_Declare (webp GIT_REPOSITORY https://github.com/webmproject/libwebp
 FetchContent_Declare (json GIT_REPOSITORY https://github.com/nlohmann/json.git GIT_TAG db78ac1d7716f56fc9f1b030b715f872f93964e4 GIT_SHALLOW TRUE SOURCE_SUBDIR none)
 FetchContent_MakeAvailable (webp json)
 
-add_library (core STATIC src/image.cpp src/grab.cpp src/ui.cpp src/ink.cpp src/overlay.cpp src/float.cpp src/store.cpp)
+add_library (core STATIC src/image.cpp src/grab.cpp src/ui.cpp src/ink.cpp src/overlay.cpp src/corner.cpp src/store.cpp)
 target_include_directories (core PUBLIC src)
 target_include_directories (core SYSTEM PUBLIC ${webp_SOURCE_DIR}/src ${json_SOURCE_DIR}/single_include)
 target_compile_definitions (core PUBLIC NABBSHOT_VERSION="${PROJECT_VERSION}" NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00 WINVER=0x0A00 NTDDI_VERSION=0x0A000008 _CRT_SECURE_NO_WARNINGS)
