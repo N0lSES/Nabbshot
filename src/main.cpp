@@ -1,0 +1,356 @@
+// Nabbshot: sits by the clock and waits for its shortcuts. Everything stays on this computer.
+#include "float.h"
+#include "grab.h"
+#include "overlay.h"
+#include "store.h"
+#include "web.h"
+#include <commctrl.h>
+#include <commdlg.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
+
+using namespace nabbshot;
+enum : UINT { TRAY = WM_APP + 1, REAP, SAVED, OPEN };
+enum : UINT_PTR { BIN = 1, SOON };
+
+static fs::path special (REFKNOWNFOLDERID id) { PWSTR p = nullptr; fs::path r; if (SUCCEEDED (SHGetKnownFolderPath (id, 0, nullptr, &p))) r = p; CoTaskMemFree (p); return r; }
+
+class Saver // writes pictures while you get on with things, one after the other
+{
+public:
+	struct Job { Picture image; fs::path to; Kind kind; std::string id; };
+	explicit Saver (std::function<void (std::string, bool)> d) : done (std::move (d)), worker ([this] { run (); }) {}
+	~Saver () { { std::lock_guard l (lock); stop = true; } wake.notify_all (); worker.join (); }
+	void add (Job j) { { std::lock_guard l (lock); jobs.push_back (std::move (j)); } wake.notify_all (); }
+private:
+	void run ()
+	{
+		CoInitializeEx (nullptr, COINIT_MULTITHREADED);
+		for (;;)
+		{
+			Job j; { std::unique_lock l (lock); wake.wait (l, [this] { return stop || !jobs.empty (); }); if (jobs.empty ()) break; j = std::move (jobs.front ()); jobs.pop_front (); }
+			const auto d = encode (*j.image, j.kind); done (j.id, !d.empty () && writeFile (j.to, d));
+		}
+		CoUninitialize ();
+	}
+	std::function<void (std::string, bool)> done; std::mutex lock; std::condition_variable wake; std::deque<Job> jobs; bool stop = false; std::thread worker;
+};
+
+class App
+{
+public:
+	App (HINSTANCE me, fs::path data, fs::path pictures, fs::path cachePath) : store (std::move (data), std::move (pictures)), cache (std::move (cachePath))
+	{
+		WNDCLASSEXW c {}; c.cbSize = sizeof c; c.lpfnWndProc = proc; c.hInstance = me; c.lpszClassName = L"NabbitNabbshot"; RegisterClassExW (&c);
+		hwnd = CreateWindowExW (0, c.lpszClassName, L"Nabbshot", 0, 0, 0, 0, 0, nullptr, nullptr, me, this); // (never shown)
+		look.tool = (Tool)store.set.tool; look.c = (uint32_t)store.set.colour; look.size = store.set.size;
+		saver = std::make_unique<Saver> ([h = hwnd] (std::string id, bool ok) { PostMessageW (h, SAVED, ok, (LPARAM) new std::string (std::move (id))); });
+	}
+	~App () { empty (); saver.reset (); }
+	HWND hwnd = nullptr; Store store; bool testing = false;
+
+	void start (bool quiet)
+	{
+		listen (true); tray (NIM_ADD); clean ();
+		if (!store.set.welcomed) { welcome (); quiet = false; }
+		startWithWindows ();
+		if (!quiet) pages (L"shots");
+	}
+	void pages (const wchar_t* p)
+	{
+		web::Host h; h.cache = cache; h.heard = [this] (const json& j) { heard (j); };
+		h.picture = [this] (const std::string& id, std::wstring& type) { const Entry* e = store.find (id); if (!e) return std::vector<uint8_t> (); const auto x = store.at (*e).extension ().wstring (); type = x == L".webp" ? L"image/webp" : x == L".png" ? L"image/png" : L"image/jpeg"; return readFile (store.at (*e)); };
+		web::open (h, p);
+	}
+
+private:
+	Look look; fs::path cache; std::unique_ptr<Saver> saver; NOTIFYICONDATAW icon {}; UINT taskbar = RegisterWindowMessageW (L"TaskbarCreated");
+	std::vector<std::unique_ptr<Surface>> windows; Overlay* overlay = nullptr; Preview* preview = nullptr; Count* count = nullptr; bool webHidden = false, hearing = false, failed[7] {};
+	Shot now; Picture nowImage; // the newest shot, while its preview is up
+	std::vector<std::string> bin; // about to go to the Recycle Bin
+
+	template <class T> T* own (std::unique_ptr<T> w) { T* p = w.get (); windows.push_back (std::move (w)); return p; }
+	void gone () { PostMessageW (hwnd, REAP, 0, 0); }
+
+	// ---------- Shortcuts and the clock ----------
+	void listen (bool on)
+	{
+		for (int i = 0; i < 7; i++) { UnregisterHotKey (hwnd, i + 1); const Keys k = store.set.keys[i]; failed[i] = on && k.vk && !RegisterHotKey (hwnd, i + 1, k.mod | MOD_NOREPEAT, k.vk); }
+	}
+	void tray (DWORD what)
+	{
+		if (testing) return;
+		icon.cbSize = sizeof icon; icon.hWnd = hwnd; icon.uID = 1; icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP; icon.uCallbackMessage = TRAY;
+		if (!icon.hIcon) icon.hIcon = (HICON)LoadImageW (GetModuleHandleW (nullptr), MAKEINTRESOURCEW (1), IMAGE_ICON, GetSystemMetrics (SM_CXSMICON), GetSystemMetrics (SM_CYSMICON), 0);
+		wcscpy (icon.szTip, L"Nabbshot"); Shell_NotifyIconW (what, &icon);
+	}
+	void tell (const std::wstring& title, const std::wstring& text) { if (testing) return; auto n = icon; n.uFlags = NIF_INFO; wcsncpy (n.szInfoTitle, title.c_str (), 63); wcsncpy (n.szInfo, text.c_str (), 255); n.dwInfoFlags = NIIF_USER; Shell_NotifyIconW (NIM_MODIFY, &n); }
+	void menu ()
+	{
+		const auto k = [this] (int i) { return keysShort (store.set.keys[i]); }; std::vector<Menu::Row> r {{L"Choose an area", k (0), [this] { soon (0); }, 1}, {L"This window", k (1), [this] { soon (1); }}, {L"Whole screen", k (2), [this] { soon (2); }}};
+		if (store.set.last.w > 0) r.push_back ({L"Same area again", k (3), [this] { soon (3); }});
+		r.push_back ({L"In 3 seconds", k (4), [this] { timer (); }}); r.push_back ({L"Your shots", k (6), [this] { pages (L"shots"); }, 2}); r.push_back ({L"Settings", L"", [this] { pages (L"settings"); }}); r.push_back ({L"Quit", L"", [this] { DestroyWindow (hwnd); }, 3});
+		auto m = std::make_unique<Menu> (r); auto* p = own (std::move (m)); p->show (); gone ();
+	}
+	int next = 0;
+	void soon (int what) { next = what; SetTimer (hwnd, SOON, 180, nullptr); } // (once the menu is off the screen)
+	bool snipping () const // Windows 11 gives Print Screen to its own Snipping Tool unless told otherwise
+	{
+		DWORD v = 0, n = sizeof v; if (RegGetValueW (HKEY_CURRENT_USER, L"Control Panel\\Keyboard", L"PrintScreenKeyForSnippingEnabled", RRF_RT_REG_DWORD, nullptr, &v, &n) == ERROR_SUCCESS) return v != 0;
+		OSVERSIONINFOW o {}; o.dwOSVersionInfoSize = sizeof o; using F = LONG (WINAPI*) (OSVERSIONINFOW*); if (const auto f = (F)(void*)GetProcAddress (GetModuleHandleW (L"ntdll.dll"), "RtlGetVersion")) f (&o);
+		return o.dwBuildNumber >= 22621;
+	}
+	void takePrintScreen ()
+	{
+		const DWORD no = 0; RegSetKeyValueW (HKEY_CURRENT_USER, L"Control Panel\\Keyboard", L"PrintScreenKeyForSnippingEnabled", REG_DWORD, &no, sizeof no);
+		SendNotifyMessageW (HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"Control Panel\\Keyboard"); listen (true);
+	}
+	void welcome ()
+	{
+		TASKDIALOGCONFIG t {}; t.cbSize = sizeof t; t.hInstance = GetModuleHandleW (nullptr); t.dwFlags = TDF_USE_COMMAND_LINKS | TDF_VERIFICATION_FLAG_CHECKED | TDF_ALLOW_DIALOG_CANCELLATION; t.pszWindowTitle = L"Nabbshot"; t.pszMainIcon = MAKEINTRESOURCEW (1);
+		t.pszMainInstruction = L"Take shots with Print Screen?"; t.pszContent = L"Nabbshot sits by the clock. Print Screen lets you choose an area, and everything you take stays on this computer.";
+		const TASKDIALOG_BUTTON b[] = {{101, L"Use Print Screen\nWindows' own Snipping Tool stops opening with it. You can still open that yourself."}, {102, L"Use Alt + Shift + S\nPrint Screen stays as it is."}};
+		t.pButtons = b; t.cButtons = 2; t.pszVerificationText = L"Start Nabbshot with Windows"; int got = 0; BOOL ticked = TRUE;
+		if (testing || FAILED (TaskDialogIndirect (&t, &got, nullptr, &ticked)) || (got != 101 && got != 102)) { got = 0; }
+		if (got == 101) { if (snipping ()) takePrintScreen (); }
+		else if (got == 102) { store.set.keys[0] = {'S', MOD_ALT | MOD_SHIFT}; listen (true); }
+		if (got) { store.set.startup = ticked != FALSE; store.set.welcomed = true; store.keep (); } else store.set.startup = false; // (closed without answering: asked again next time)
+	}
+	void startWithWindows () const
+	{
+		if (testing) return;
+		const wchar_t* const key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+		if (!store.set.startup) { RegDeleteKeyValueW (HKEY_CURRENT_USER, key, L"Nabbshot"); return; }
+		wchar_t me[2048]; GetModuleFileNameW (nullptr, me, 2048); const std::wstring v = L"\"" + std::wstring (me) + L"\" --quiet"; RegSetKeyValueW (HKEY_CURRENT_USER, key, L"Nabbshot", REG_SZ, v.c_str (), (DWORD)((v.size () + 1) * 2));
+	}
+
+	// ---------- Taking a shot ----------
+	void take (int what)
+	{
+		if (overlay) { if (what == 0) overlay->close (); return; }
+		if (what == 4) { timer (); return; }
+		if (what == 5) { if (nowImage) pin (nowImage, now); else if (!store.all ().empty ()) pinEntry (store.all ().front ()); return; }
+		if (what == 6) { pages (L"shots"); return; }
+		Desk d = grab (store.set.pointer, store.set.hdr); POINT p; GetCursorPos (&p); p.x -= d.x; p.y -= d.y;
+		Box last = store.set.last; if (last.w > 0) { last.x -= d.x; last.y -= d.y; last = last.cut ({0, 0, d.image->w, d.image->h}); }
+		if (what == 0 || (what == 3 && last.w < 1))
+		{
+			auto o = std::make_unique<Overlay> (look = remembered (), overlayOut ()); overlay = own (std::move (o)); if (!overlay->choose (std::move (d), last)) overlay = nullptr; return;
+		}
+		Shot s; s.kind = what == 1 ? L"Window" : what == 2 ? L"Screen" : L"Area"; s.area = d.monitorAt (p.x, p.y).box;
+		const Window* w = what == 1 && d.front >= 0 ? &d.windows[(size_t)d.front] : nullptr; if (what == 3) { s.area = last; w = d.windowAt (last.x + last.w / 2, last.y + last.h / 2); } else if (w) s.area = w->box; else if (what == 1) s.kind = L"Screen";
+		if (w) { s.title = w->title; s.app = w->app; }
+		s.desk = std::move (d); Image i = crop (*s.desk.image, s.area); deliver (std::move (s), std::move (i), Then::copy, true);
+	}
+	Look remembered () const { Look l = look; l.magnifier = store.set.magnifier; return l; }
+	Overlay::Out overlayOut ()
+	{
+		Overlay::Out o; o.done = [this] (Shot s, Image i, Then t) { deliver (std::move (s), std::move (i), t, false); }; o.timer = [this] { timer (); }; o.copyText = [this] (std::wstring t) { nabbshot::copyText (hwnd, t); };
+		o.closed = [this] { overlay = nullptr; store.set.tool = (int)look.tool; store.set.colour = (int)look.c; store.set.size = look.size; store.keep (); if (webHidden) { webHidden = false; web::hide (false); } gone (); };
+		return o;
+	}
+	void timer ()
+	{
+		if (count || overlay) return;
+		POINT p; GetCursorPos (&p); const auto all = monitors (); if (all.empty ()) return;
+		const Monitor* m = &all[0]; for (const auto& a : all) if (a.box.has (p.x, p.y)) m = &a;
+		auto c = std::make_unique<Count> (3, [this] { count = nullptr; take (0); }); count = own (std::move (c)); count->show (*m);
+	}
+	static Monitor onScreen (const Shot& s) // (its box counted Windows' way)
+	{
+		if (!s.desk.monitors.empty ()) { Monitor m = s.desk.monitorAt (s.area.x + s.area.w / 2, s.area.y + s.area.h / 2); m.box.x += s.desk.x; m.box.y += s.desk.y; return m; }
+		POINT p; GetCursorPos (&p); auto all = monitors (); for (const auto& a : all) if (a.box.has (p.x, p.y)) return a; return all.empty () ? Monitor {{0, 0, 1280, 720}, 1, true} : all[0];
+	}
+	void deliver (Shot s, Image i, Then then, bool quick)
+	{
+		auto pic = std::make_shared<const Image> (std::move (i)); const auto& set = store.set; const bool own_ = !s.desk.monitors.empty (), changing = !s.id.empty ();
+		if (own_) { store.set.last = {s.area.x + s.desk.x, s.area.y + s.desk.y, s.area.w, s.area.h}; store.keep (); }
+		const bool doCopy = then == Then::copy ? !quick || set.copy : then == Then::save && set.copy, doSave = then == Then::save || changing || set.save || (quick && !set.copy);
+		const bool copied = doCopy && copy (pic); if (doSave) save (s, pic);
+		if (then == Then::pin) pin (pic, s);
+		if (set.sound) MessageBeep (MB_OK);
+		closePreview (); now = std::move (s); nowImage = pic;
+		if (then == Then::pin || !set.preview) { if (then != Then::pin && doCopy && !copied) tell (L"It couldn't be copied", L"Another program is using the clipboard. Try again."); if (then != Then::pin) now.desk = {}; return; }
+		const std::wstring words = doCopy && !copied ? L"Not copied: try again" : copied && doSave ? L"Copied and saved" : copied ? L"Copied" : L"Saved";
+		Preview::Out o;
+		o.edit = [this] { Shot x = std::move (now); closePreview (); edit (std::move (x)); };
+		o.save = [this] { if (now.id.empty ()) save (now, nowImage); if (preview) preview->say (L"Saved"); };
+		o.pin = [this] { pin (nowImage, now); if (preview) preview->say (L"Pinned"); };
+		o.file = [this] { SYSTEMTIME t; GetLocalTime (&t); const fs::path f = temporary () / (fileName (store.set.name, now.app, now.title, t, nowImage->w, nowImage->h) + L".png"); return writeFile (f, encode (*nowImage, Kind::png)) ? f : fs::path (); };
+		o.closed = [this] { preview = nullptr; now.desk = {}; gone (); };
+		auto p = std::make_unique<Preview> (pic, words, o); preview = own (std::move (p)); preview->show (onScreen (now));
+	}
+	Picture onBoard; bool copying = false; bool copy (const Picture& p) { copying = true; const bool ok = copyPicture (hwnd, *p, true); copying = false; if (ok) onBoard = p; return ok; } // (what's on the clipboard is ours to give until something else is copied)
+	void closePreview () { if (Preview* p = preview) { preview = nullptr; DestroyWindow (p->hwnd); preview = nullptr; } }
+	void save (Shot& s, const Picture& pic)
+	{
+		Entry e; const Entry* had = s.id.empty () ? nullptr : store.find (s.id); Kind k = store.set.kind;
+		if (had) { e = *had; e.w = pic->w; e.h = pic->h; const auto x = store.at (e).extension ().wstring (); k = x == L".webp" ? Kind::small : x == L".png" ? Kind::png : Kind::jpg; store.change (e); }
+		else { e = store.add (s.app, s.title, utf8 (s.kind), pic->w, pic->h); s.id = e.id; }
+		store.writing.insert (e.id); saver->add ({pic, store.at (e), k, e.id});
+	}
+	void pin (const Picture& pic, const Shot& s)
+	{
+		const Monitor m = onScreen (s); const Box at = s.desk.monitors.empty () ? Box {m.box.x + (m.box.w - pic->w) / 2, m.box.y + (m.box.h - pic->h) / 2, 0, 0} : Box {s.area.x + s.desk.x, s.area.y + s.desk.y, 0, 0};
+		Pin::Out o; o.copy = [this, pic] { copy (pic); }; o.save = [this, pic, a = s.app, t = s.title] { Shot x; x.app = a; x.title = t; x.kind = L"Area"; save (x, pic); }; o.closed = [this] { gone (); };
+		auto p = std::make_unique<Pin> (pic, o); own (std::move (p))->show (at.x, at.y, m.scale);
+	}
+	void edit (Shot s) { if (overlay || !s.desk.image) return; look = remembered (); auto o = std::make_unique<Overlay> (look, overlayOut ()); overlay = own (std::move (o)); if (!overlay->change (std::move (s))) overlay = nullptr; }
+	static fs::path temporary () { wchar_t t[MAX_PATH + 1]; GetTempPathW (MAX_PATH, t); return fs::path (t) / L"Nabbshot"; }
+	static void clean () { std::error_code no; const auto old = fs::file_time_type::clock::now () - std::chrono::hours (24); for (fs::directory_iterator i (temporary (), no), end; !no && i != end; i.increment (no)) if (i->path ().extension () == L".png" && i->last_write_time (no) < old) { std::error_code e; fs::remove (i->path (), e); } } // (copies made for dragging)
+
+	// ---------- Your shots and Settings ----------
+	Picture load (const Entry& e) const { auto i = std::make_shared<const Image> (decode (readFile (store.at (e)))); return *i ? i : nullptr; }
+	Shot shotOf (const Entry& e, const Picture& p) const { Shot s; s.desk.image = p; s.area = {0, 0, p->w, p->h}; s.title = wide (e.title); s.app = wide (e.app); s.kind = wide (e.kind); s.id = e.id; return s; }
+	void pinEntry (const Entry& e) { if (const auto p = load (e)) pin (p, shotOf (e, p)); }
+	void empty () // what was thrown away goes to the Recycle Bin
+	{
+		KillTimer (hwnd, BIN);
+		for (const auto& id : bin) if (const Entry* e = store.find (id))
+		{
+			std::wstring f = store.at (*e).wstring (); f.push_back (0); SHFILEOPSTRUCTW o {}; o.hwnd = web::window (); o.wFunc = FO_DELETE; o.pFrom = f.c_str (); o.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_WANTNUKEWARNING;
+			if (!SHFileOperationW (&o) && !o.fAnyOperationsAborted) store.drop (id);
+		}
+		bin.clear ();
+	}
+	void state ()
+	{
+		if (!web::isOpen ()) return;
+		const auto& s = store.set; json k = json::array (), l = json::array (); for (int i = 0; i < 7; i++) k.push_back ({{"text", utf8 (keysName (s.keys[i]))}, {"set", s.keys[i].vk != 0}, {"failed", failed[i]}});
+		for (const auto& e : store.all ()) if (std::find (bin.begin (), bin.end (), e.id) == bin.end ()) l.push_back ({{"id", e.id}, {"title", e.title}, {"app", e.app}, {"kind", e.kind}, {"at", e.at}, {"w", e.w}, {"h", e.h}, {"file", utf8 (fs::path (e.file).filename ().wstring ())}, {"ready", !store.writing.count (e.id)}});
+		std::wstring f = store.folder ().wstring (); const std::wstring me = special (FOLDERID_Profile).wstring (); if (!me.empty () && f.rfind (me + L"\\", 0) == 0) f = f.substr (me.size () + 1);
+		SYSTEMTIME t; GetLocalTime (&t); const std::wstring sample = fileName (s.name, L"Nabbit", L"Charts", t, 1000, 682) + Store::ending (s.kind);
+		web::send ({{"t", "state"}, {"version", NABBSHOT_VERSION}, {"keys", k}, {"shots", l}, {"bin", bin.size ()}, {"folder", utf8 (f)}, {"sample", utf8 (sample)}, {"set", {{"copy", s.copy}, {"save", s.save}, {"preview", s.preview}, {"sound", s.sound}, {"magnifier", s.magnifier}, {"pointer", s.pointer}, {"hdr", s.hdr}, {"startup", s.startup}, {"kind", (int)s.kind}, {"name", utf8 (s.name)}}}});
+	}
+	void newFolder ()
+	{
+		Com<IFileOpenDialog> d; if (FAILED (CoCreateInstance (CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, __uuidof (IFileOpenDialog), d.out ()))) return;
+		DWORD o = 0; d->GetOptions (&o); d->SetOptions (o | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM); d->SetTitle (L"Where should your shots go?"); Com<IShellItem> i; PWSTR p = nullptr;
+		if (FAILED (d->Show (web::window ())) || FAILED (d->GetResult (i.put ())) || FAILED (i->GetDisplayName (SIGDN_FILESYSPATH, &p))) return;
+		const fs::path to = p; CoTaskMemFree (p); std::vector<Entry> all = store.all (); for (auto& e : all) { e.file = store.at (e).wstring (); store.change (e); } // (shots taken before stay where they are, and in the list)
+		store.set.folder = to.wstring (); store.keep (); store.look ();
+	}
+	void heard (const json& j)
+	{
+		const auto word = [&] (const char* k) { const auto i = j.find (k); return i != j.end () && i->is_string () ? i->get<std::string> () : std::string (); }; const auto yes = [&] (const char* k) { const auto i = j.find (k); return i != j.end () && i->is_boolean () && i->get<bool> (); };
+		const std::string t = word ("t"), id = word ("id"); const Entry* e = id.empty () ? nullptr : store.find (id);
+		if (t == "closed") { if (hearing) { hearing = false; listen (true); } empty (); return; }
+		if (t == "hello") { store.look (); state (); }
+		else if (t == "set")
+		{
+			auto& s = store.set; const std::string k = word ("key"); const std::pair<const char*, bool*> flags[] = {{"copy", &s.copy}, {"save", &s.save}, {"preview", &s.preview}, {"sound", &s.sound}, {"magnifier", &s.magnifier}, {"pointer", &s.pointer}, {"hdr", &s.hdr}, {"startup", &s.startup}};
+			for (const auto& [n, f] : flags) if (k == n) *f = yes ("on");
+			if (k == "kind") { const auto i = j.find ("to"); if (i != j.end () && i->is_number_unsigned () && *i < 3) s.kind = (Kind)i->get<int> (); }
+			if (k == "name") { s.name = wide (word ("to")); if (s.name.size () > 200) s.name.resize (200); }
+			if (k == "startup") startWithWindows ();
+			store.keep (); state ();
+		}
+		else if (t == "hear") { hearing = yes ("on"); listen (!hearing); } // (so the keys can be typed)
+		else if (t == "keys")
+		{
+			const auto n = [&] (const char* k) { const auto i = j.find (k); return i != j.end () && i->is_number_unsigned () ? i->get<uint64_t> () : 999; }; const auto i = n ("i"), v = n ("vk"), m = n ("mod");
+			if (i < 7 && v < 256 && m < 16) { for (auto& o : store.set.keys) if (v && o == Keys {(UINT)v, (UINT)m}) o = {}; store.set.keys[i] = {(UINT)v, (UINT)m}; store.keep (); }
+			hearing = false; listen (true); state ();
+		}
+		else if (t == "printscreen") { takePrintScreen (); state (); }
+		else if (t == "new") { webHidden = true; web::hide (true); soon (0); }
+		else if (t == "folder") { newFolder (); state (); }
+		else if (t == "open") ShellExecuteW (nullptr, L"open", store.folder ().c_str (), nullptr, nullptr, SW_SHOWNORMAL);
+		else if (t == "undo") { if (!bin.empty ()) bin.pop_back (); state (); }
+		else if (!e) return;
+		else if (t == "bin") { bin.push_back (id); SetTimer (hwnd, BIN, 10000, nullptr); state (); }
+		else if (t == "show") { PIDLIST_ABSOLUTE p = nullptr; if (SUCCEEDED (SHParseDisplayName (store.at (*e).c_str (), nullptr, &p, 0, nullptr))) { SHOpenFolderAndSelectItems (p, 0, nullptr, 0); CoTaskMemFree (p); } }
+		else if (const auto p = load (*e); !p) web::send ({{"t", "sorry"}, {"text", "That file couldn't be opened."}});
+		else if (t == "copy") web::send ({{"t", copy (p) ? "copied" : "sorry"}, {"id", id}, {"text", "Another program is using the clipboard. Try again."}});
+		else if (t == "pin") pin (p, shotOf (*e, p));
+		else if (t == "edit") edit (shotOf (*e, p));
+		else if (t == "png")
+		{
+			wchar_t f[2048]; wcsncpy (f, store.at (*e).stem ().c_str (), 2047); f[2047] = 0; OPENFILENAMEW o {}; o.lStructSize = sizeof o; o.hwndOwner = web::window (); o.lpstrFilter = L"PNG picture\0*.png\0"; o.lpstrFile = f; o.nMaxFile = 2048; o.lpstrDefExt = L"png"; o.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
+			if (GetSaveFileNameW (&o) && !writeFile (f, encode (*p, Kind::png))) web::send ({{"t", "sorry"}, {"text", "It couldn't be saved there."}});
+		}
+	}
+
+	LRESULT message (UINT m, WPARAM w, LPARAM l)
+	{
+		if (m == taskbar) { tray (NIM_ADD); return 0; }
+		switch (m)
+		{
+			case WM_HOTKEY: if (w >= 1 && w <= 7) take ((int)w - 1); return 0;
+			case TRAY: if (l == WM_LBUTTONUP) soon (0); else if (l == WM_RBUTTONUP) menu (); return 0;
+			case WM_RENDERFORMAT: if (onBoard) givePng (*onBoard); return 0;
+			case WM_RENDERALLFORMATS: if (onBoard && OpenClipboard (hwnd)) { if (GetClipboardOwner () == hwnd) givePng (*onBoard); CloseClipboard (); } return 0;
+			case WM_DESTROYCLIPBOARD: if (!copying) onBoard = {}; return 0;
+			case OPEN: pages (L"shots"); return 0;
+			case REAP: std::erase_if (windows, [this] (const auto& x) { return !x->hwnd && x.get () != overlay && x.get () != preview; }); if (count && std::none_of (windows.begin (), windows.end (), [this] (const auto& x) { return x.get () == count; })) count = nullptr; return 0;
+			case SAVED:
+			{
+				const std::unique_ptr<std::string> id ((std::string*)l); store.writing.erase (*id);
+				if (!w) { store.drop (*id); if (now.id == *id) now.id.clear (); if (preview) preview->say (L"It couldn't be saved"); else tell (L"It couldn't be saved", L"Look at the folder in Nabbshot's settings."); }
+				state (); return 0;
+			}
+			case WM_TIMER: if (w == BIN) { empty (); state (); } else if (w == SOON) { KillTimer (hwnd, SOON); take (next); } return 0;
+			case WM_ENDSESSION: if (w) { empty (); store.keep (); saver.reset (); } return 0;
+			case WM_DESTROY: listen (false); if (icon.hWnd) Shell_NotifyIconW (NIM_DELETE, &icon); web::close (); store.keep (); PostQuitMessage (0); return 0;
+			default: return DefWindowProcW (hwnd, m, w, l);
+		}
+	}
+	static LRESULT CALLBACK proc (HWND h, UINT m, WPARAM w, LPARAM l)
+	{
+		if (m == WM_NCCREATE) { auto* a = (App*)((CREATESTRUCTW*)l)->lpCreateParams; a->hwnd = h; SetWindowLongPtrW (h, GWLP_USERDATA, (LONG_PTR)a); }
+		auto* a = (App*)GetWindowLongPtrW (h, GWLP_USERDATA); return a ? a->message (m, w, l) : DefWindowProcW (h, m, w, l);
+	}
+};
+
+// The build's own check: a picture of each screen, on a desktop made up for it.
+static void pictures (const fs::path& to, const fs::path& desktop, float scale)
+{
+	const auto put = [&] (const wchar_t* n, const Image& i) { writeFile (to / n, encode (i, Kind::png)); };
+	put (L"screen.png", *grab (true, true).image);
+	const auto image = std::make_shared<const Image> (decode (readFile (desktop))); if (!*image) return;
+	Desk d; d.image = image; d.monitors = {{{0, 0, image->w, image->h}, scale, true}}; d.windows = {{{70, 46, 1000, 682}, L"Charts", L"Nabbit", {{245, 100, 545, 562}, {790, 100, 280, 562}}}, {{1096, 270, 300, 396}, L"notes.txt", L"Notepad"}, {{0, 856, 1440, 44}, L"Taskbar"}}; d.front = 0;
+	Look look; Overlay o (look, {}); const auto see = [&] (const wchar_t* n) { put (n, picture (image->w, image->h, [&] (Canvas& c) { o.drawOn (c); })); }; const auto drag = [&] (float a, float b, float c, float e) { o.mouse (a, b); o.press (); o.mouse ((a + c) / 2, (b + e) / 2); o.mouse (c, e); o.release (); };
+	o.setUp (d, {10, 10, 100, 100}, scale); o.mouse (878, 308); see (L"1-choose.png"); o.wheel (-1); o.mouse (1250, 500); see (L"1-window.png");
+	drag (250, 196, 788, 632); look.tool = Tool::mark; look.c = 0xFFD23F; drag (262, 216, 500, 216); look.tool = Tool::box; look.c = colour::red; drag (254, 280, 514, 310); look.tool = Tool::arrow; drag (610, 448, 520, 316);
+	look.tool = Tool::text; o.mouse (566, 466); o.press (); o.release (); for (const wchar_t c : std::wstring (L"new number one")) o.type (c); o.key (VK_ESCAPE, false, false);
+	look.tool = Tool::step; look.c = 0x39A0FF; o.mouse (748, 294); o.press (); o.release (); o.mouse (748, 328); o.press (); o.release (); look.tool = Tool::pix; drag (576, 347, 728, 379); look.tool = Tool::blur; drag (290, 420, 470, 450);
+	look.tool = Tool::circle; look.c = 0x3FD07A; drag (560, 520, 700, 590); look.tool = Tool::pen; look.c = 0xFFFFFF; o.mouse (590, 555); o.press (); for (int i = 0; i < 40; i++) o.mouse (590 + (float)i * 2, 555 + 12 * std::sin ((float)i / 3)); o.release ();
+	look.tool = Tool::arrow; look.c = colour::red; o.mouse (900, 800); see (L"2-draw.png");
+	Hidden h (image, scale); const auto shot = std::make_shared<const Image> (finished (*image, o.area (), o.ink (), h)); put (L"3-shot.png", *shot);
+	Preview p (shot, L"Copied and saved", {}); p.setUp (scale); put (L"4-preview.png", picture (p.size ().w, p.size ().h, [&] (Canvas& c) { p.drawOn (c); }));
+	Menu m ({{L"Choose an area", L"PrtSc", {}, 1}, {L"This window", L"Alt PrtSc", {}}, {L"Whole screen", L"Shift PrtSc", {}}, {L"In 3 seconds", L"", {}}, {L"Your shots", L"", {}, 2}, {L"Settings", L"", {}}, {L"Quit", L"", {}, 3}}); m.setUp (scale); put (L"5-menu.png", picture (m.size ().w, m.size ().h, [&] (Canvas& c) { m.drawOn (c); }));
+	Shot again; again.desk.image = shot; again.area = {0, 0, shot->w, shot->h}; again.desk.monitors = {{{0, 0, 1440, 900}, scale, true}}; Overlay e (look, {}); e.setUp (again, {300, 80, shot->w * 3 / 2, shot->h * 3 / 2}, scale); put (L"6-change.png", picture (1440, 900, [&] (Canvas& c) { e.drawOn (c); }));
+}
+
+int WINAPI wWinMain (HINSTANCE me, HINSTANCE, PWSTR, int)
+{
+	fs::path data = special (FOLDERID_RoamingAppData) / L"Nabbit" / L"Nabbshot", cache = special (FOLDERID_LocalAppData) / L"Nabbit" / L"Nabbshot", shots = special (FOLDERID_Pictures) / L"Nabbit" / L"Nabbshots", check, desktop;
+	bool quiet = false; float scale = 1; int n = 0; LPWSTR* a = CommandLineToArgvW (GetCommandLineW (), &n);
+	for (int i = 1; i < n; i++) { if (!wcscmp (a[i], L"--quiet")) quiet = true; if (!wcscmp (a[i], L"--check") && i + 2 < n) { check = fs::absolute (a[i + 1]); desktop = a[i + 2]; if (i + 3 < n) scale = (float)_wtof (a[i + 3]); } }
+	LocalFree (a);
+	if (check.empty ())
+	{
+		CreateMutexW (nullptr, TRUE, L"NabbitNabbshot"); if (GetLastError () == ERROR_ALREADY_EXISTS) { if (const HWND h = FindWindowW (L"NabbitNabbshot", nullptr)) { AllowSetForegroundWindow (ASFW_ANY); PostMessageW (h, OPEN, 0, 0); } return 0; }
+	}
+	else { data = check / L"data"; cache = check / L"cache"; shots = check / L"shots"; }
+	if (FAILED (OleInitialize (nullptr))) return 1;
+	int code = 0;
+	{
+		App app (me, data, shots, cache);
+		if (check.empty ()) app.start (quiet);
+		else
+		{
+			app.testing = true; pictures (check, desktop, scale); const auto i = decode (readFile (desktop)); const Box parts[] = {{250, 196, 538, 436}, {802, 214, 228, 228}, {1096, 270, 300, 396}, {70, 46, 1000, 682}, {0, 0, 1440, 900}}; const wchar_t* const names[][3] = {{L"Nabbit", L"Charts", L"Area"}, {L"Nabbit", L"Now playing", L"Area"}, {L"Notepad", L"notes.txt", L"Window"}, {L"Nabbit", L"Charts", L"Window"}, {L"", L"", L"Screen"}};
+			if (i) for (int k = 4; k >= 0; k--) { const Image c = crop (i, parts[k]); Entry e = app.store.add (names[k][0], names[k][1], utf8 (names[k][2]), c.w, c.h); if (k > 2) { e.at -= 86400; app.store.change (e); } writeFile (app.store.at (e), encode (c, Kind::small)); }
+			web::pictures (check, [&] (int c) { code = c; PostQuitMessage (0); }); app.pages (L"shots"); if (!web::isOpen ()) PostQuitMessage (0);
+		}
+		MSG m; while (GetMessageW (&m, nullptr, 0, 0) > 0) { TranslateMessage (&m); DispatchMessageW (&m); }
+		if (!check.empty ()) web::close ();
+	}
+	OleUninitialize ();
+	return code;
+}

@@ -1,0 +1,41 @@
+# Nabbshot
+
+Take a shot of your screen, draw on it, and paste it. By Nabbit, for Windows. Everything stays on your computer.
+
+![Drawing on a shot](assets/Nabbshot.png)
+
+## Start
+
+1. Open `Nabbshot.exe`: there's nothing to install. (Windows may warn about a program it hasn't seen: **More info → Run anyway**.)
+2. It asks whether to use **Print Screen**, then sits by the clock.
+3. Press **Print Screen**. The screen freezes: drag a box, or click a window.
+4. Draw on it if you like, then **Copy** (Enter), **Save** (Ctrl+S) or **Pin** (F3).
+
+## Shortcuts
+
+| Keys | What it does |
+| --- | --- |
+| Print Screen | Choose an area |
+| Alt + Print Screen | The window you're in |
+| Shift + Print Screen | The whole screen |
+| Ctrl + Print Screen | The same area as last time |
+
+All of these can be changed in Settings, along with a timer, pinning the last shot and opening your shots.
+
+While choosing: **C** copies the colour under the pointer, the **wheel** picks a part of a window, and the **arrow keys** move by one pixel.
+
+While drawing: **V** move, **P** pen, **L** line, **A** arrow, **R** box, **O** circle, **H** highlighter, **T** text, **N** numbers, **B** blur, **X** pixelate. The wheel changes the thickness, **Ctrl+Z** undoes, and a right-click starts over.
+
+## After a shot
+
+A small preview comes up in the corner. Drag it into a chat or a folder, or edit, save or pin it. Pinned shots stay on top of everything: drag to move, wheel to resize, Ctrl + wheel to see through.
+
+Shots go in `Pictures\Nabbit\Nabbshots` as lossless WebP: exactly the same picture as a PNG, in about half the space. PNG and JPG are in Settings.
+
+## Needs
+
+Windows 10 (2004 or later) or 11, 64-bit. Settings are in `%APPDATA%\Nabbit\Nabbshot`.
+
+## Build
+
+`cmake -B build -A x64`, then `cmake --build build --config Release` with Visual Studio 2022. GPL-3.0; see [NOTICES](NOTICES.md) for what it's built with.

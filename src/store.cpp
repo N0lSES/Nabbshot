@@ -1,0 +1,97 @@
+#include "store.h"
+#include <chrono>
+#include <cwctype>
+#include <set>
+
+namespace nabbshot
+{
+static std::wstring keyName (UINT v, bool brief)
+{
+	if (v == VK_SNAPSHOT) return brief ? L"PrtSc" : L"Print Screen";
+	if (v >= VK_F1 && v <= VK_F24) return L"F" + std::to_wstring (v - VK_F1 + 1);
+	if ((v >= '0' && v <= '9') || (v >= 'A' && v <= 'Z')) return std::wstring (1, (wchar_t)v);
+	static const std::pair<UINT, const wchar_t*> N[] = {{VK_INSERT, L"Insert"}, {VK_DELETE, L"Delete"}, {VK_HOME, L"Home"}, {VK_END, L"End"}, {VK_PRIOR, L"Page Up"}, {VK_NEXT, L"Page Down"}, {VK_PAUSE, L"Pause"}, {VK_SCROLL, L"Scroll Lock"}, {VK_SPACE, L"Space"}, {VK_LEFT, L"Left"}, {VK_RIGHT, L"Right"}, {VK_UP, L"Up"}, {VK_DOWN, L"Down"}};
+	for (const auto& [k, n] : N) if (k == v) return n;
+	if (v >= VK_NUMPAD0 && v <= VK_NUMPAD9) return L"Num " + std::to_wstring (v - VK_NUMPAD0);
+	wchar_t t[64] = L""; GetKeyNameTextW ((LONG)(MapVirtualKeyW (v, MAPVK_VK_TO_VSC) << 16), t, 64); return *t ? t : L"Key " + std::to_wstring (v);
+}
+static std::wstring together (Keys k, const wchar_t* plus, bool brief)
+{
+	if (!k.vk) return {};
+	std::wstring r; for (const auto& [m, n] : {std::pair {MOD_WIN, L"Win"}, {MOD_CONTROL, L"Ctrl"}, {MOD_ALT, L"Alt"}, {MOD_SHIFT, L"Shift"}}) if (k.mod & (UINT)m) r += std::wstring (n) + plus;
+	return r + keyName (k.vk, brief);
+}
+std::wstring keysName (Keys k) { return k.vk ? together (k, L" + ", false) : L"Not set"; }
+std::wstring keysShort (Keys k) { return together (k, L" ", true); }
+
+json Settings::toJson () const
+{
+	json k = json::object (); for (int i = 0; i < 7; i++) k[ACTIONS[i]] = {keys[i].vk, keys[i].mod};
+	return {{"keys", k}, {"copy", copy}, {"save", save}, {"preview", preview}, {"sound", sound}, {"magnifier", magnifier}, {"pointer", pointer}, {"hdr", hdr}, {"startup", startup}, {"welcomed", welcomed}, {"kind", (int)kind}, {"folder", utf8 (folder)}, {"name", utf8 (name)}, {"tool", tool}, {"colour", colour}, {"size", size}, {"last", {last.x, last.y, last.w, last.h}}};
+}
+void Settings::fromJson (const json& j)
+{
+	if (!j.is_object ()) return;
+	const auto flag = [&] (const char* n, bool& b) { if (const auto i = j.find (n); i != j.end () && i->is_boolean ()) b = i->get<bool> (); };
+	const auto num = [&] (const char* n, int lo, int hi, int& v) { if (const auto i = j.find (n); i != j.end () && i->is_number_integer ()) { const auto x = i->get<int64_t> (); if (x >= lo && x <= hi) v = (int)x; } };
+	const auto text = [&] (const char* n, std::wstring& s) { if (const auto i = j.find (n); i != j.end () && i->is_string ()) s = wide (i->get<std::string> ()); };
+	flag ("copy", copy); flag ("save", save); flag ("preview", preview); flag ("sound", sound); flag ("magnifier", magnifier); flag ("pointer", pointer); flag ("hdr", hdr); flag ("startup", startup); flag ("welcomed", welcomed);
+	int k = (int)kind; num ("kind", 0, 2, k); kind = (Kind)k; num ("tool", 0, 10, tool); num ("colour", 0, 0xFFFFFF, colour); num ("size", 0, 2, size); text ("folder", folder); text ("name", name);
+	if (!folder.empty () && !fs::path (folder).is_absolute ()) folder.clear ();
+	if (const auto i = j.find ("last"); i != j.end () && i->is_array () && i->size () == 4) { bool ok = true; int v[4] {}; for (int n = 0; n < 4; n++) if ((*i)[(size_t)n].is_number_integer ()) v[n] = (*i)[(size_t)n].get<int> (); else ok = false; if (ok) last = {v[0], v[1], v[2], v[3]}; }
+	if (const auto i = j.find ("keys"); i != j.end () && i->is_object ()) for (int n = 0; n < 7; n++) if (const auto q = i->find (ACTIONS[n]); q != i->end () && q->is_array () && q->size () == 2 && (*q)[0].is_number_unsigned () && (*q)[1].is_number_unsigned ()) { const auto v = (*q)[0].get<uint64_t> (), m = (*q)[1].get<uint64_t> (); if (v < 256 && m < 16) keys[n] = {(UINT)v, (UINT)m}; }
+}
+
+std::wstring fileName (const std::wstring& pattern, const std::wstring& app, const std::wstring& title, const SYSTEMTIME& t, int w, int h)
+{
+	wchar_t d[16], c[16]; swprintf (d, 16, L"%04d-%02d-%02d", t.wYear, t.wMonth, t.wDay); swprintf (c, 16, L"%02d.%02d.%02d", t.wHour, t.wMinute, t.wSecond);
+	const std::pair<const wchar_t*, std::wstring> put[] = {{L"{app}", app.empty () ? L"Screen" : app}, {L"{title}", title.empty () ? app.empty () ? L"Screen" : app : title}, {L"{date}", d}, {L"{time}", c}, {L"{width}", std::to_wstring (w)}, {L"{height}", std::to_wstring (h)}};
+	std::wstring r; for (size_t i = 0; i < pattern.size ();) { bool hit = false; for (const auto& [k, v] : put) if (pattern.compare (i, wcslen (k), k) == 0) { r += v; i += wcslen (k); hit = true; break; } if (!hit) r += pattern[i++]; }
+	for (auto& x : r) if (x < 32 || wcschr (L"<>:\"/\\|?*", x)) x = L' ';
+	std::wstring o; for (const wchar_t x : r) if (x != L' ' || (!o.empty () && o.back () != L' ')) o += x;
+	if (o.size () > 120) o.resize (120);
+	if (!o.empty () && o.back () >= 0xD800 && o.back () < 0xDC00) o.pop_back (); // (not half a letter)
+	while (!o.empty () && (o.back () == L' ' || o.back () == L'.')) o.pop_back ();
+	static const std::set<std::wstring> no {L"CON", L"PRN", L"AUX", L"NUL", L"COM1", L"COM2", L"COM3", L"COM4", L"LPT1", L"LPT2", L"LPT3"}; std::wstring up = o; for (auto& x : up) x = (wchar_t)towupper (x);
+	return o.empty () || no.count (up) ? L"Shot " + std::wstring (d) + L" " + c : o;
+}
+
+static json load (const fs::path& p) { const auto d = readFile (p); return json::parse (d.begin (), d.end (), nullptr, false); }
+static void put (const fs::path& p, const json& j) { const auto s = j.dump (1, '\t', false, json::error_handler_t::replace); writeFile (p, {s.begin (), s.end ()}); }
+Store::Store (fs::path d, fs::path h) : data (std::move (d)), home (std::move (h))
+{
+	if (const auto j = load (data / L"settings.json"); !j.is_discarded ()) set.fromJson (j);
+	const auto j = load (data / L"shots.json"); if (!j.is_array ()) return;
+	for (const auto& e : j) try { Entry x {e.at ("id"), e.value ("title", ""), e.value ("app", ""), e.value ("kind", ""), e.at ("at"), e.value ("w", 0), e.value ("h", 0), wide (e.at ("file").get<std::string> ())}; if (!x.id.empty () && !x.file.empty ()) list.push_back (std::move (x)); } catch (const json::exception&) { /* a line that makes no sense is left out */ }
+}
+void Store::keep () const { put (data / L"settings.json", set.toJson ()); }
+void Store::keepList () const { json j = json::array (); for (const auto& e : list) j.push_back ({{"id", e.id}, {"title", e.title}, {"app", e.app}, {"kind", e.kind}, {"at", e.at}, {"w", e.w}, {"h", e.h}, {"file", utf8 (e.file)}}); put (data / L"shots.json", j); }
+Entry Store::add (const std::wstring& app, const std::wstring& title, const std::string& kind, int w, int h)
+{
+	SYSTEMTIME t; GetLocalTime (&t); const std::wstring base = fileName (set.name, app, title, t, w, h), end = ending (set.kind); std::wstring f = base + end; std::error_code no;
+	const auto taken = [&] (const std::wstring& n) { if (fs::exists (folder () / n, no)) return true; for (const auto& e : list) if (_wcsicmp (e.file.c_str (), n.c_str ()) == 0) return true; return false; };
+	for (int i = 2; taken (f); i++) f = base + L" (" + std::to_wstring (i) + L")" + end;
+	const auto now = std::chrono::system_clock::now ().time_since_epoch (); const int64_t ms = std::chrono::duration_cast<std::chrono::milliseconds> (now).count ();
+	Entry e {std::to_string (ms) + "-" + std::to_string (++made), utf8 (title), utf8 (app), kind, ms / 1000, w, h, f}; list.insert (list.begin (), e); keepList (); return e;
+}
+void Store::change (const Entry& e) { for (auto& x : list) if (x.id == e.id) x = e; keepList (); }
+const Entry* Store::find (const std::string& id) const { for (const auto& e : list) if (e.id == id) return &e; return nullptr; }
+void Store::drop (const std::string& id, bool note) { std::erase_if (list, [&] (const Entry& e) { return e.id == id; }); if (note) keepList (); }
+void Store::look ()
+{
+	std::error_code no; std::set<std::wstring> here; const auto low = [] (std::wstring s) { for (auto& c : s) c = (wchar_t)towlower (c); return s; };
+	if (!fs::exists (folder (), no)) return; // (perhaps a drive that isn't plugged in)
+	const size_t before = list.size (); std::erase_if (list, [&] (const Entry& e) { return !writing.count (e.id) && !fs::exists (at (e), no); }); bool changed = list.size () != before;
+	for (const auto& e : list) here.insert (low (e.file));
+	for (fs::directory_iterator i (folder (), no), end; i != end; i.increment (no))
+	{
+		if (no) break;
+		const auto n = i->path ().filename ().wstring (), x = low (i->path ().extension ().wstring ()); if (here.count (low (n)) || !i->is_regular_file (no) || (x != L".webp" && x != L".png" && x != L".jpg" && x != L".jpeg")) continue;
+		WIN32_FILE_ATTRIBUTE_DATA a; if (!GetFileAttributesExW (i->path ().c_str (), GetFileExInfoStandard, &a)) continue;
+		const int64_t at = ((int64_t)a.ftLastWriteTime.dwHighDateTime << 32 | a.ftLastWriteTime.dwLowDateTime) / 10000000 - 11644473600;
+		list.push_back ({"f" + std::to_string (at) + "-" + std::to_string (std::hash<std::wstring> {} (n)), utf8 (i->path ().stem ().wstring ()), "", "", at, 0, 0, n}); changed = true;
+	}
+	std::stable_sort (list.begin (), list.end (), [] (const Entry& a, const Entry& b) { return a.at > b.at; });
+	if (changed) keepList ();
+}
+} // namespace nabbshot

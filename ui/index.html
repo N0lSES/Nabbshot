@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nabbshot</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="shots">
+	<header>
+		<h1>NABBSHOT</h1>
+		<input id="find" type="search" aria-label="Search your shots" placeholder="Search by app, window or name…" spellcheck="false">
+		<button data-go="settings">Settings</button>
+		<button id="new" class="red">NEW SHOT</button>
+	</header>
+	<div class="split">
+		<section id="list" tabindex="-1">
+			<div id="kinds" class="row"></div>
+			<div id="days"></div>
+			<p id="none" hidden></p>
+		</section>
+		<aside id="side" hidden>
+			<div class="view"><img id="big" alt=""></div>
+			<h2 id="name"></h2>
+			<dl id="facts"></dl>
+			<button id="copy" class="red tall">COPY</button>
+			<div class="acts">
+				<button data-do="edit">Edit</button>
+				<button data-do="pin">Pin on top</button>
+				<button data-do="png" class="wide">Save a PNG copy</button>
+				<button data-do="show">Show in folder</button>
+				<button data-do="bin">Recycle bin</button>
+			</div>
+		</aside>
+	</div>
+</main>
+<main id="settings" hidden>
+	<header>
+		<h1>SETTINGS</h1>
+		<span class="space"></span>
+		<button data-go="shots">Back to your shots</button>
+	</header>
+	<div class="settings">
+		<div>
+			<h2>Shortcuts</h2>
+			<div id="keys"></div>
+			<p class="quiet">Click one, then press the new keys. Escape leaves it as it was, Backspace clears it.</p>
+			<div id="busy" hidden><p>Another program is using Print Screen. In Windows 11 it's usually the Snipping Tool.</p><button id="take">Let Nabbshot use it</button></div>
+		</div>
+		<div>
+			<h2>After a shot</h2>
+			<div id="after"></div>
+			<h2>Saving</h2>
+			<div class="line"><span>Folder</span><span class="row"><button id="folder"></button><button id="open">Open</button></span></div>
+			<div class="line"><span>Keep shots as</span><div id="kind" class="pick"></div></div>
+			<div class="line"><label for="pattern">File name</label><input id="pattern" spellcheck="false" maxlength="200"></div>
+			<p id="about" class="quiet"></p>
+			<h2>Capture</h2>
+			<div id="capture"></div>
+			<p id="version" class="quiet"></p>
+		</div>
+	</div>
+</main>
+<div id="bar" role="status" hidden><span></span><button id="undo">Undo</button></div>
+<script src="app.js"></script>
+</body>
+</html>
