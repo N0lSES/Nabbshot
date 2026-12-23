@@ -1,4 +1,6 @@
 #include "net.h"
+#include "clip.h"
+#include "image.h"
 #include "scroll.h"
 #include "grab.h"
 #include "ink.h"
@@ -197,6 +199,28 @@ static void choosing () // what else an area can be chosen for
 	Hidden h (e.image, 1); const Image z = finished (*e.image, o.area (), o.ink (), h); int left_ = 0; for (int q = 200; q < 240; q++) left_ += z.at (q, 36) != 0xFF203040; IS (left_ == 0); o.key ('Z', true, false); IS (o.ink ().empty ());
 	o.key ('W', false, false); o.heard (Overlay::theWords, r); o.translate (); o.translated ({L"This is very much longer than what was there before, and has to go somewhere"}, {}); IS (o.ink ().size () == 1 && o.ink ()[0].zoom < 14 && o.ink ()[0].text.find (L'\n') != std::wstring::npos && o.ink ()[0].b ().x > 255 && o.ink ()[0].b ().x < 300); o.key ('W', false, false); o.heard (Overlay::theWords, r); o.translate (); o.translated ({L""}, L"No answer"); IS (o.wording () && o.ink ().size () == 1);
 }
+static void clips ()
+{
+	{ const Image i = noise (64, 48); std::vector<uint8_t> v; toNv12 (i.px.data (), 64, 64, 48, v); IS (v.size () == 64 * 48 * 3 / 2); bool near_ = true; for (const uint32_t c : {0xFFFF2A1Fu, 0xFF000000u, 0xFFFFFFFFu, 0xFF39A0FFu, 0xFF3FD07Au, 0xFF808080u}) { const Image f (16, 8, c); toNv12 (f.px.data (), 16, 16, 8, v); const Image b = fromNv12 (v.data (), v.data () + 128, 16, 16, 8); for (int k = 0; k < 24; k += 8) near_ = near_ && std::abs ((int)((b.at (5, 5) >> k) & 255) - (int)((c >> k) & 255)) <= 4; } IS (near_); }
+	const auto dir = fs::temp_directory_path () / L"NabbshotTests" / L"clips"; std::error_code no; fs::remove_all (dir, no); fs::create_directories (dir, no);
+	const auto scene = [] (int k) { Image i (640, 360, 0xFF203040); const int x = k * 8 % 560; for (int y = 100; y < 180; y++) for (int q = x; q < x + 80; q++) i.at (q, y) = k < 60 ? 0xFFFF2A1F : 0xFF3FD07A; for (int y = 300; y < 320; y++) for (int q = 20; q < 200; q++) i.at (q, y) = (q / 3 + y / 2) % 2 ? 0xFFFFFFFF : 0xFF000000; return i; };
+	{ std::vector<Image> like {scene (0), scene (70)}; Gif g (640, 360, like); for (int k = 0; k < 30; k++) g.add (scene (k < 20 ? k * 4 : 76), 10); const auto d = g.done (); writeFile (dir / L"a.gif", d); IS (d.size () > 2000 && d.size () < 200000); const Image f = decode (d); IS (f.w == 640 && f.h == 360 && f.at (40, 140) == 0xFFFF2A1F && f.at (300, 10) == 0xFF203040); }
+	{ Wave w; IS (w.open (dir / L"pc.wav")); std::vector<int16_t> t (96000 * 2); for (size_t i = 0; i < 96000; i++) t[i * 2] = t[i * 2 + 1] = (int16_t)(9000 * std::sin ((double)i * 0.05)); w.add (t.data (), 96000); w.close (); IS (soundOf (dir / L"pc.wav") == t); for (auto& x : t) x = 3000; IS (w.open (dir / L"mic.wav")); w.add (t.data (), 48000); }
+	{ const Plan a = planFor ({1920, 1080, 60, 1, 60}, 60, 10, 1, 2e7), b = planFor ({1920, 1080, 60, 1, 5}, 5, 0, 1, 2e7), c = planFor ({1920, 1080, 60, 1, 600}, 600, 10, 1, 2e7); IS (a.w < 1920 && a.w >= 640 && a.w % 2 == 0 && a.fps == 30 && a.bitrate * 60.0 / 8 < 1e7); IS (b.w == 1920 && b.fps == 60 && b.bitrate >= 2e7); IS (c.h >= 300 && c.fps == 15); }
+	auto f = newFilm (dir / L"a.mp4", 640, 360, 30, 4000000, 0); if (!f) { printf ("Windows can't make videos here\n"); return; }
+	std::vector<uint8_t> v; const auto t0 = GetTickCount64 (); for (int k = 0; k < 90; k++) { const Image i = scene (k); toNv12 (i.px.data (), 640, 640, 360, v); IS (addFrame (*f, v, k * 10000000LL / 30, 10000000 / 30)); } IS (finish (*f)); const auto size = [&] (const wchar_t* n) { const auto s = fs::file_size (dir / n, no); return no ? 0LL : (long long)s; };
+	const auto c = clipInfo (dir / L"a.mp4"); printf ("video: %d x %d, %d a second, %.2f s, %lld bytes, %llu ms\n", c.w, c.h, c.fps, c.length, size (L"a.mp4"), (unsigned long long)(GetTickCount64 () - t0)); IS (c.w == 640 && c.h == 360 && c.fps == 30 && std::abs (c.length - 3) < 0.1 && c.sounds == 0);
+	const auto like = [] (uint32_t a, uint32_t b) { return std::abs ((int)((a >> 16) & 255) - (int)((b >> 16) & 255)) + std::abs ((int)((a >> 8) & 255) - (int)((b >> 8) & 255)) + std::abs ((int)(a & 255) - (int)(b & 255)) < 40; };
+	Image i = frameAt (dir / L"a.mp4", 1.0); IS (i.w == 640 && i.h == 360 && like (i.at (280, 140), 0xFFFF2A1F) && like (i.at (400, 50), 0xFF203040)); i = frameAt (dir / L"a.mp4", 2.5); IS (i && like (i.at (75 * 8 % 560 + 40, 140), 0xFF3FD07A));
+	std::atomic<float> part {0}; std::atomic<bool> stop {false}; const auto go = [&] (const wchar_t* to, auto&& with) { Make m; m.from = dir / L"a.mp4"; m.to = dir / to; with (m); std::wstring p; const auto t = GetTickCount64 (); const bool ok = make (m, part, stop, p); const auto q = clipInfo (m.to); printf ("%ls: %s, %d x %d, %d a second, %.2f s, %d sounds, %lld bytes, %llu ms %ls\n", to, ok ? "made" : "not made", q.w, q.h, q.fps, q.length, q.sounds, size (to), (unsigned long long)(GetTickCount64 () - t), p.c_str ()); return ok ? q : ClipInfo {}; };
+	auto r = go (L"whole.mp4", [&] (Make& m) { m.pc = dir / L"pc.wav"; m.mic = dir / L"mic.wav"; }); IS (r.sounds == 1 && std::abs (r.length - 3) < 0.15 && part == 1); { const auto s = soundOf (dir / L"whole.mp4"); int64_t early = 0, late = 0; for (size_t k = 48000; k < 72000 && k < s.size () / 2; k++) early += s[k * 2]; for (size_t k = 24000; k < 44000 && k < s.size () / 2; k++) late += s[k * 2]; printf ("  sound: %zu, mic there %lld, then %lld\n", s.size () / 2, (long long)(late / 20000), (long long)(early / 24000)); IS (s.size () / 2 > 130000 && late / 20000 > 2000 && std::abs (early / 24000) < 900); }
+	r = go (L"apart.mp4", [&] (Make& m) { m.pc = dir / L"pc.wav"; m.mic = dir / L"mic.wav"; m.apart = true; }); IS (r.sounds == 2);
+	r = go (L"cut.mp4", [&] (Make& m) { m.pc = dir / L"pc.wav"; m.a = 1.5; m.b = 2.5; }); IS (std::abs (r.length - 1) < 0.12); i = frameAt (dir / L"cut.mp4", 0.05); IS (i && like (i.at (46 * 8 % 560 + 40, 140), 0xFFFF2A1F)); i = frameAt (dir / L"cut.mp4", 0.8); IS (i && like (i.at (69 * 8 % 560 + 40, 140), 0xFF3FD07A));
+	r = go (L"small.mp4", [&] (Make& m) { m.pc = dir / L"pc.wav"; m.most = 0.1; }); IS (r && size (L"small.mp4") <= 100000);
+	r = go (L"set.mp4", [&] (Make& m) { m.set = true; m.drop.fill = Backdrop::plain; m.drop.colour = 0x39A0FF; }); i = frameAt (dir / L"set.mp4", 1); IS (r.w > 640 && r.sounds == 0 && i && like (i.at (2, 2), 0xFF39A0FF) && like (i.at (r.w / 2 - 320 + 280, r.h / 2 - 180 + 140), 0xFFFF2A1F));
+	r = go (L"b.gif", [&] (Make& m) { m.gif = true; m.b = 1.5; m.most = 0.05; }); const Image g = decode (readFile (dir / L"b.gif")); IS (g.w >= 120 && size (L"b.gif") <= 50000); go (L"again.mp4", [&] (Make& m) { m.from = dir / L"whole.mp4"; m.a = 0.5; }); IS (clipInfo (dir / L"again.mp4").sounds == 1);
+	stop = true; IS (!go (L"never.mp4", [&] (Make& m) { m.a = 1; }) && !size (L"never.mp4"));
+}
 static void desk ()
 {
 	const Desk d = grab (true, true); IS (d.image && d.image->w >= 640 && d.image->h >= 480 && !d.monitors.empty ()); bool solid = true; for (const auto p : d.image->px) solid = solid && p >> 24 == 255; IS (solid);
@@ -207,7 +231,7 @@ static void desk ()
 }
 int wmain ()
 {
-	setvbuf (stdout, nullptr, _IONBF, 0); OleInitialize (nullptr); IS (Ui::get ().fonts); const std::pair<const char*, void (*) ()> all[] = {{"files", files}, {"hiding", hiding}, {"changing", changing}, {"setting", setting}, {"reading", reading}, {"colours", colours}, {"names", names}, {"keeping", keeping}, {"using", using_}, {"longer", longer}, {"languages", languages}, {"choosing", choosing}, {"desk", desk}};
+	setvbuf (stdout, nullptr, _IONBF, 0); OleInitialize (nullptr); IS (Ui::get ().fonts); const std::pair<const char*, void (*) ()> all[] = {{"files", files}, {"hiding", hiding}, {"changing", changing}, {"setting", setting}, {"reading", reading}, {"colours", colours}, {"names", names}, {"keeping", keeping}, {"using", using_}, {"longer", longer}, {"languages", languages}, {"choosing", choosing}, {"clips", clips}, {"desk", desk}};
 	for (const auto& [n, f] : all) { printf ("%s\n", n); f (); }
 	printf ("%d checks, %d wrong\n", count, bad); return bad != 0;
 }
