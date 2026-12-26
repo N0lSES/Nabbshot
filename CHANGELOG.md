@@ -1,6 +1,7 @@
 # Changelog
 
-## Next
+## 0.4.1
+
 - Recording has no shortcut until you give it one: Ctrl + Shift + R is also a browser's. If you have it already, it stays.
 
 ## 0.4.0
