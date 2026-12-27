@@ -11,11 +11,11 @@ enum class Then { copy, save, pin };
 struct Shot
 {
 	Desk desk; Box area; std::vector<Shape> ink; // enough to open it again
-	std::wstring title, app, kind; std::string id; // id: the saved shot this is, when it's being changed
+	std::wstring title, app, kind; Cut cut = Cut::box; std::vector<Pt> path; std::string id; // id: the saved shot this is, when it's being changed
 };
 enum class For { shot, text, scroll, colour, part, record }; // what the area's being chosen for. scroll and part: only where it is
 std::wstring colourText (uint32_t, int format); // 0: #RRGGBB, 1: rgb (), 2: hsl ()
-struct Look { Tool tool = Tool::move; uint32_t c = colour::red; int size = 1; bool magnifier = true; std::vector<uint32_t> own; bool alts[3] {}; float zoom = 2; Backdrop drop; std::vector<Backdrop> looks; std::vector<uint32_t> taken; int format = 0; std::string language; }; // remembered from shot to shot
+struct Look { Tool tool = Tool::move; uint32_t c = colour::red; float sizes[(int)Sized::count] {4, 24, 24, 20, 90, 62, 28, 96}; float& size (Tool t) { return sizes[(int)sizedAs (t)]; } Brush brush = Brush::pen; bool speed = false, follow = true, bold = true, slant = false; std::wstring font; Cut cut = Cut::box; std::wstring sticker = L"*tick"; std::vector<std::wstring> stickers; bool magnifier = true; std::vector<uint32_t> own; bool alts[3] {}; float zoom = 2; Backdrop drop; std::vector<Backdrop> looks; std::vector<uint32_t> taken; int format = 0; std::string language; }; // remembered from shot to shot
 
 class Overlay : public Surface
 {
@@ -42,7 +42,9 @@ public:
 	bool recording () const { return purpose == For::record; }
 	bool setting () const { return phase == Phase::set; }
 	bool wording () const { return words; }
-	enum Why { codesOnly, theWords, toHide, justText };
+	enum Why { codesOnly, theWords, toHide, justText, toMark };
+	bool held_ = false; void popUpFor (bool stickers) { popUp (stickers ? Pop::stickers : Pop::fonts); } // for tests: Shift, and what there is to choose from
+	Cut cut () const { return shot.cut; } bool popped () const { return pop != Pop::none; } bool sizing () const { return typingSize; }
 	bool picking () const { return phase == Phase::pick; }
 	Tool tool () const { return look.tool; }
 protected:
@@ -55,9 +57,15 @@ protected:
 	void closed () override { if (out.closed) out.closed (); }
 private:
 	enum class Phase { pick, edit, set } phase = Phase::pick;
-	enum class Drag { none, area, sel, grip, ink, shape, shade, hue, handle, word, slide } drag = Drag::none;
+	enum class Drag { none, area, sel, grip, ink, shape, shade, hue, handle, word, slide, size, bar } drag = Drag::none;
 	For purpose = For::shot; std::wstring asks; bool tall = false; int several = 0; bool handing () const { return purpose == For::scroll || purpose == For::part || purpose == For::record; } void handOver (); void takeColour (uint32_t); void colours (Canvas&, bool on); void pan (float);
 	std::vector<Block> blocks;
+	bool shift () const; void square (float fromX, float fromY, float& x, float& y, float left, float top, float right, float bottom) const; // Shift: as wide as it's high
+	// The row of options under the tools
+	bool typingSize = false; std::wstring sizeText; D2D1_RECT_F track {}; float sizeNow (); void sizeTo (float, bool step); void sizeDone (bool take); void options (Canvas&, D2D1_RECT_F); void shapes (Canvas&, float x, float y, float cell, float h);
+	enum class Pop { none, fonts, stickers } pop = Pop::none; float popAt = 0; int popped_ = 0; std::wstring sought; D2D1_RECT_F popFrom {}, popBox {}, popBar {}; int popRows = 0, popShown = 0; void popUp (Pop); void popup (Canvas&); void scrollPop (int by); void barTo (float y); std::vector<std::wstring> fontsNow () const; void place (const std::wstring& sticker);
+	std::vector<Word> marks; double penAt = 0; float penFast = 1; bool markWords (Pt a, Pt b); bool overWord (Pt) const; // the words a highlighter can follow
+	std::vector<Pt> loop; Mask kept; Image made (); void setCut (Cut); // loop: a shape drawn by hand. kept: what a saved shot had been cut out to
 	Look& look; Out out; Shot shot; Box last, sel, was, view; float k = 1; // k: a picture bigger than the screen is shown smaller
 	std::vector<Shape> list; std::vector<std::vector<Shape>> back, forth; std::shared_ptr<Hidden> hidden;
 	std::unique_ptr<Shape> making; int typing = -1, picked = -1; size_t caret = 0; int depth = 0; float px = 0, py = 0, sx = 0, sy = 0; int gh = 0, gv = 0; bool whole = false;
@@ -83,7 +91,7 @@ private:
 	std::wstring tip; D2D1_RECT_F tipAt {}; int tipSide = 0;
 	// Mixing a colour of your own
 	bool mixing = false, dropping = false; float hue = 0, sat = 1, val = 1; std::wstring hex; D2D1_RECT_F shade {}, rainbow {};
-	Shape* chosen () { return typing >= 0 ? &list[(size_t)typing] : picked >= 0 && look.tool == Tool::move && picked < (int)list.size () ? &list[(size_t)picked] : nullptr; }
+	Shape* chosen () { return typing >= 0 ? &list[(size_t)typing] : picked >= 0 && (look.tool == Tool::move || look.tool == Tool::sticker) && picked < (int)list.size () ? &list[(size_t)picked] : nullptr; }
 	void colourIn (uint32_t, bool step = true); void mix (bool open); void mixed (); void panel (Canvas&, float left, float right, float y, bool onLeft);
 };
 std::wstring hexOf (uint32_t);

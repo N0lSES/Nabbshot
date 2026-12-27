@@ -58,49 +58,64 @@ bool Preview::message (UINT m, WPARAM w, LPARAM l, LRESULT& r)
 	return false;
 }
 
+static constexpr uint32_t HOLE = 0x010002; // a colour nothing else on it has
 bool Pin::show (int x, int y, float scale)
 {
-	s = scale; if (!create (L"Nabbshot pinned", {x, y, image->w, image->h}, WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_NOACTIVATE)) return false;
-	SetLayeredWindowAttributes (hwnd, 0, 255, LWA_ALPHA); drawNow (); ShowWindow (hwnd, SW_SHOWNOACTIVATE); return true;
+	s = scale; if ((cut = seeThrough (*image))) { auto n = std::make_shared<Image> (*image); for (auto& p : n->px) { const uint32_t t = p >> 24; p = t < 128 ? 0xFF000000u | HOLE : (p & 0xFFFFFF) == HOLE ? 0xFF000000u : p | 0xFF000000u; } image = n; } // (what was cut away is a hole in the window)
+	if (!create (L"Nabbshot pinned", {x, y, image->w, image->h}, WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_NOACTIVATE)) return false;
+	see (1); drawNow (); ShowWindow (hwnd, SW_SHOWNOACTIVATE); return true;
 }
-void Pin::see (float a) { alpha = std::clamp (a, 0.2f, 1.f); if (hwnd) SetLayeredWindowAttributes (hwnd, 0, (BYTE)std::lround (alpha * 255), LWA_ALPHA); redraw (); }
+void Pin::see (float a) { alpha = std::clamp (a, 0.2f, 1.f); if (hwnd) SetLayeredWindowAttributes (hwnd, RGB (HOLE >> 16, HOLE >> 8 & 255, HOLE & 255), (BYTE)std::lround (alpha * 255), LWA_ALPHA | (cut ? LWA_COLORKEY : 0)); redraw (); }
 void Pin::resize (float by) // around the pointer
 {
-	const float was = zoom, least = std::min (1.f, 40.f / (float)std::max (1, std::min (image->w, image->h))); zoom = std::clamp (zoom * by, std::max (0.1f, least), 5.f); if (std::abs (zoom - 1) < 0.04f && std::abs (was - 1) > 0.04f) zoom = 1; // (stops at its real size)
-	if (!hwnd) return;
-	const Box b = place (); POINT p; GetCursorPos (&p); const float f = zoom / was; const int w = std::max (1, (int)std::lround ((float)image->w * zoom)), h = std::max (1, (int)std::lround ((float)image->h * zoom));
-	const int px = std::clamp ((int)p.x, b.x, b.right ()), py = std::clamp ((int)p.y, b.y, b.bottom ());
-	SetWindowPos (hwnd, nullptr, px - (int)std::lround ((float)(px - b.x) * f), py - (int)std::lround ((float)(py - b.y) * f), w, h, SWP_NOZORDER | SWP_NOACTIVATE); redraw ();
+	const float least = std::max ({0.02f, 24.f / (float)std::max (1, image->w) / zx, 24.f / (float)std::max (1, image->h) / zy}), most = std::min (8000.f / (float)std::max (1, image->w) / zx, 8000.f / (float)std::max (1, image->h) / zy); by = std::clamp (by, std::min (1.f, least), std::max (1.f, most)); if (std::abs (zx * by - 1) < 0.04f && std::abs (zx - 1) > 0.04f && std::abs (zx - zy) < 0.001f) by = 1 / zx; // (stops at its real size)
+	zx *= by; zy *= by; if (!hwnd) return;
+	const Box b = place (); POINT p; GetCursorPos (&p); const int w = std::max (1, (int)std::lround ((float)image->w * zx)), h = std::max (1, (int)std::lround ((float)image->h * zy)), px = std::clamp ((int)p.x, b.x, b.right ()), py = std::clamp ((int)p.y, b.y, b.bottom ());
+	SetWindowPos (hwnd, nullptr, px - (int)std::lround ((float)(px - b.x) * (float)w / (float)std::max (1, b.w)), py - (int)std::lround ((float)(py - b.y) * (float)h / (float)std::max (1, b.h)), w, h, SWP_NOZORDER | SWP_NOACTIVATE); redraw ();
+}
+int Pin::edgeAt (float x, float y, bool upright) const
+{
+	const float w = (float)image->w * zx, h = (float)image->h * zy, a = upright ? y : x, all = upright ? h : w, g = std::min (9 * s, all / 4); return a < g ? -1 : a >= all - g ? 1 : 0;
+}
+void Pin::stretch (int side, int down_, POINT by, Box from, bool keep)
+{
+	const int least = (int)(24 * s); float w = (float)from.w + (float)(by.x * side), h = (float)from.h + (float)(by.y * down_);
+	if (keep) { const float f = side && down_ ? std::max (w / (float)from.w, h / (float)from.h) : side ? w / (float)from.w : h / (float)from.h, k = std::max (f, (float)least / (float)std::min (from.w, from.h)); w = (float)from.w * k; h = (float)from.h * k; }
+	const int W = std::clamp ((int)std::lround (w), least, 8000), H = std::clamp ((int)std::lround (h), least, 8000); zx = (float)W / (float)image->w; zy = (float)H / (float)image->h;
+	if (hwnd) SetWindowPos (hwnd, nullptr, side < 0 ? from.right () - W : from.x, down_ < 0 ? from.bottom () - H : from.y, W, H, SWP_NOZORDER | SWP_NOACTIVATE); redraw ();
 }
 void Pin::paint (Canvas& c)
 {
 	const auto z = c.rt->GetSize (); const auto all = rect (0, 0, z.width, z.height); if (!shown) shown = c.bitmap (*image);
-	if (shown) c.rt->DrawBitmap (shown.p, &all, 1, zoom >= 2 ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, nullptr);
+	if (shown) c.rt->DrawBitmap (shown.p, &all, 1, cut || (zx >= 2 && zy >= 2) ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, nullptr);
 	slider = {};
-	if (mx < 0 || (drag && !sliding)) return;
+	if (mx < 0 || (drag && !sliding) || gh || gv) return;
 	const float h = 34 * s, x = 34 * s, room = z.width - x; const bool wide = room > 210 * s; const float w = wide ? 236 * s : x; const auto bar = rect (z.width - w, 0, w, std::min (h, z.height));
 	c.fill (bar, colour::bg); c.frame (bar, colour::strong);
 	if (wide) { c.text (L"See-through", rect (bar.left + 10 * s, 0, 84 * s, h), 12 * s); slider = rect (bar.left + 104 * s, 0, 88 * s, h); const float t = (alpha - 0.2f) / 0.8f, y = std::round (h / 2); c.fill (rect (slider.left, y - 2 * s, 88 * s, 4 * s), colour::line); c.fill (rect (slider.left, y - 2 * s, 88 * s * t, 4 * s), colour::red); c.fill (rect (slider.left + 88 * s * t - 4 * s, y - 7 * s, 8 * s, 14 * s), colour::text); }
 	const auto q = rect (z.width - x, 0, x, std::min (h, z.height)); if (over (q)) c.fill (q, 0x2A2A28); c.icon (L"M6 6l12 12M18 6L6 18", q, 16 * s, colour::text); hit (q, [this] { close (); });
 }
-void Pin::down () { if (in ({slider.left - 6 * s, slider.top, slider.right + 6 * s, slider.bottom}, mx, my)) { sliding = true; moved (); return; } drag = true; POINT p; GetCursorPos (&p); const Box b = place (); grab = {p.x - b.x, p.y - b.y}; }
+void Pin::down () { if (in ({slider.left - 6 * s, slider.top, slider.right + 6 * s, slider.bottom}, mx, my)) { sliding = true; moved (); return; }
+	gh = edgeAt (mx, my, false); gv = edgeAt (mx, my, true); if (gh || gv) { was = place (); GetCursorPos (&begun); return; } drag = true; POINT p; GetCursorPos (&p); const Box b = place (); grab = {p.x - b.x, p.y - b.y}; }
 void Pin::moved ()
 {
 	if (sliding) see (0.2f + 0.8f * std::clamp ((mx - slider.left) / (slider.right - slider.left), 0.f, 1.f));
+	else if (gh || gv) { POINT p; GetCursorPos (&p); stretch (gh, gv, {p.x - begun.x, p.y - begun.y}, was, GetKeyState (VK_SHIFT) < 0); }
 	else if (drag) { POINT p; GetCursorPos (&p); SetWindowPos (hwnd, nullptr, p.x - grab.x, p.y - grab.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
 }
-bool Pin::message (UINT m, WPARAM w, LPARAM, LRESULT& r)
+bool Pin::message (UINT m, WPARAM w, LPARAM l, LRESULT& r)
 {
 	r = 0;
 	switch (m)
 	{
 		case WM_MOUSEWHEEL: { const float d = (float)GET_WHEEL_DELTA_WPARAM (w) / 120; if (GetKeyState (VK_CONTROL) < 0) see (alpha + d * 0.05f); else resize (std::pow (1.08f, d)); return true; }
-		case WM_LBUTTONDBLCLK: if (!under ()) { zoom = 1; const Box b = place (); SetWindowPos (hwnd, nullptr, b.x, b.y, image->w, image->h, SWP_NOZORDER | SWP_NOACTIVATE); redraw (); return true; } return false;
+		case WM_SETCURSOR: if (LOWORD (l) == HTCLIENT) { const int h = gh || gv ? gh : edgeAt (mx, my, false), v = gh || gv ? gv : edgeAt (mx, my, true); const bool on = !under () && !sliding; SetCursor (LoadCursorW (nullptr, !on || (!h && !v) ? IDC_ARROW : h && v ? h == v ? IDC_SIZENWSE : IDC_SIZENESW : h ? IDC_SIZEWE : IDC_SIZENS)); r = TRUE; return true; } return false;
+		case WM_LBUTTONDBLCLK: if (!under ()) { zx = zy = 1; const Box b = place (); SetWindowPos (hwnd, nullptr, b.x, b.y, image->w, image->h, SWP_NOZORDER | SWP_NOACTIVATE); redraw (); return true; } return false;
 		case WM_RBUTTONUP:
 		{
 			HMENU h = CreatePopupMenu (); AppendMenuW (h, MF_STRING, 1, L"Copy"); AppendMenuW (h, MF_STRING, 2, L"Save"); AppendMenuW (h, MF_STRING, 3, L"Real size"); AppendMenuW (h, MF_SEPARATOR, 0, nullptr); AppendMenuW (h, MF_STRING, 4, L"Close");
 			POINT p; GetCursorPos (&p); SetForegroundWindow (hwnd); const int k = TrackPopupMenu (h, TPM_RETURNCMD, p.x, p.y, 0, hwnd, nullptr); DestroyMenu (h);
-			if (k == 1 && out.copy) out.copy (); else if (k == 2 && out.save) out.save (); else if (k == 3) resize (1 / zoom); else if (k == 4) close ();
+			if (k == 1 && out.copy) out.copy (); else if (k == 2 && out.save) out.save (); else if (k == 3) { zx = zy = 1; const Box b = place (); SetWindowPos (hwnd, nullptr, b.x, b.y, image->w, image->h, SWP_NOZORDER | SWP_NOACTIVATE); redraw (); } else if (k == 4) close ();
 			return true;
 		}
 		default: return false;

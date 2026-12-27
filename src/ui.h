@@ -17,10 +17,12 @@ struct Ui // one of each, made the first time it's asked for
 	static Ui& get ();
 	Com<ID2D1Factory> d2d; Com<IDWriteFactory> dw; Com<IWICImagingFactory> wic; Com<IDWriteFontCollection> fonts;
 	IDWriteTextFormat* format (bool display, float size, bool bold);
+	IDWriteTextFormat* format (const std::wstring& family, float size, bool bold, bool slant); // empty: its own
+	const std::vector<std::wstring>& families (); // what this computer has, its own two first
 	ID2D1PathGeometry* path (const wchar_t* d); // an SVG path, for the icons
 private:
 	Ui ();
-	std::map<std::tuple<bool, int, bool>, Com<IDWriteTextFormat>> formats;
+	std::map<std::tuple<bool, int, bool>, Com<IDWriteTextFormat>> formats; std::map<std::tuple<std::wstring, int, bool, bool>, Com<IDWriteTextFormat>> others; std::vector<std::wstring> known;
 	std::map<std::wstring, Com<ID2D1PathGeometry>> paths;
 };
 

@@ -33,6 +33,29 @@ IDWriteTextFormat* Ui::format (bool display, float size, bool bold)
 	}
 	return f.p;
 }
+IDWriteTextFormat* Ui::format (const std::wstring& family, float size, bool bold, bool slant)
+{
+	const bool mine = family.empty () || family == L"Space Mono" || family == L"Michroma"; if (family.empty () && !slant) return format (false, size, bold); if (others.size () > 400) others.clear ();
+	auto& f = others[{family, (int)std::lround (size * 8), bold, slant}];
+	if (!f)
+	{
+		dw->CreateTextFormat (family.empty () ? fonts ? L"Space Mono" : L"Consolas" : family.c_str (), mine ? fonts.p : nullptr, bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL, slant ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", f.put ());
+		if (f) { f->SetWordWrapping (DWRITE_WORD_WRAPPING_NO_WRAP); f->SetParagraphAlignment (DWRITE_PARAGRAPH_ALIGNMENT_CENTER); }
+	}
+	return f.p;
+}
+const std::vector<std::wstring>& Ui::families ()
+{
+	if (!known.empty ()) return known;
+	Com<IDWriteFontCollection> all; if (SUCCEEDED (dw->GetSystemFontCollection (all.put (), FALSE))) for (UINT32 i = 0; i < all->GetFontFamilyCount (); i++)
+	{
+		Com<IDWriteFontFamily> f; Com<IDWriteLocalizedStrings> n; Com<IDWriteFont> one; if (FAILED (all->GetFontFamily (i, f.put ())) || FAILED (f->GetFamilyNames (n.put ()))) continue; UINT32 at = 0; BOOL is = FALSE; n->FindLocaleName (L"en-us", &at, &is); if (!is) at = 0; UINT32 len = 0; if (FAILED (n->GetStringLength (at, &len)) || !len || len > 80) continue;
+		if (SUCCEEDED (f->GetFirstMatchingFont (DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, one.put ())) && one->IsSymbolFont ()) continue; // (no letters in those)
+		std::wstring t (len + 1, 0); if (SUCCEEDED (n->GetString (at, t.data (), len + 1))) { t.resize (len); if (t[0] != L'@') known.push_back (t); }
+	}
+	std::sort (known.begin (), known.end (), [] (const std::wstring& a, const std::wstring& b) { return _wcsicmp (a.c_str (), b.c_str ()) < 0; }); known.erase (std::unique (known.begin (), known.end ()), known.end ());
+	std::erase (known, L"Space Mono"); std::erase (known, L"Michroma"); if (fonts) known.insert (known.begin (), {L"Space Mono", L"Michroma"}); if (known.empty ()) known.push_back (L"Consolas"); return known;
+}
 ID2D1PathGeometry* Ui::path (const wchar_t* d)
 {
 	auto& g = paths[d]; if (g) return g.p;

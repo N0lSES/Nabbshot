@@ -1,5 +1,21 @@
 # Changelog
 
+## Next
+
+**Choosing**
+- Hold Shift for a square, while you drag and by the corners.
+- Shapes: rounded, circle, star, heart, hexagon, triangle, diamond, or draw around something by hand. Pick one under the bar at the top, or change it after with Move. What's outside is see-through and really gone from the file (a JPG has white there). A window you click stays as it is.
+
+**Drawing**
+- Seven brushes for the pen: pen, paintbrush, flat nib, pencil, spray, glow and dashes. With Speed on, quick strokes come out thin and slow ones thick.
+- Stickers (J): drawn ones in any colour, emoji, and your own pictures. Drag the corner to make one bigger and the dot on top to turn it.
+- The highlighter follows words: start on one and it marks the words, line by line. Anywhere else it draws like before, and Shift always does.
+- Text in any font on your computer, bold or slanted.
+- A slider instead of three sizes, for every tool. Click the number to type any size you like, past the ends of the slider too. Each tool remembers its own.
+
+**Pinned shots**
+- Drag an edge or a corner to stretch it. Hold Shift to keep its shape.
+
 ## 0.4.1
 
 - Recording has no shortcut until you give it one: Ctrl + Shift + R is also a browser's. If you have it already, it stays.

@@ -72,7 +72,7 @@ Altered altered (const Image& from, Box part, const std::vector<Shape>& all, Hid
 		else
 		{
 			if (light.empty ()) light.assign (i.px.size (), 0);
-			constexpr float D[] = {0.45f, 0.62f, 0.8f}; dark = std::max (dark, D[s.size]); const float cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, rx = std::max (0.5f, std::abs (b.x - a.x) / 2), ry = std::max (0.5f, std::abs (b.y - a.y) / 2);
+			dark = std::max (dark, std::clamp (s.size / 100, 0.f, 1.f)); const float cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, rx = std::max (0.5f, std::abs (b.x - a.x) / 2), ry = std::max (0.5f, std::abs (b.y - a.y) / 2);
 			for (int y = std::max (0, t - 1); y <= std::min (i.h - 1, d + 1); y++) for (int x = std::max (0, l - 1); x <= std::min (i.w - 1, r + 1); x++)
 			{
 				float v; if (s.alt) v = std::min (rx - std::abs ((float)x + 0.5f - cx), ry - std::abs ((float)y + 0.5f - cy)) + 0.5f; else { const float u = ((float)x + 0.5f - cx) / rx, w = ((float)y + 0.5f - cy) / ry, q = std::sqrt (u * u + w * w); v = (1 - q) * std::min (rx, ry) + 0.5f; }

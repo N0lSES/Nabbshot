@@ -51,6 +51,11 @@ Image pixelated (const Image& i, int n)
 	return o;
 }
 
+bool seeThrough (const Image& i) { for (const auto p : i.px) if (p < 0xFF000000u) return true; return false; }
+Image solid (const Image& i, uint32_t behind)
+{
+	Image o = i; for (auto& p : o.px) if (const uint32_t t = p >> 24; t < 255) { uint32_t q = 0xFF000000u; for (int c = 0; c < 24; c += 8) q |= ((((p >> c) & 255) * t + ((behind >> c) & 255) * (255 - t) + 127) / 255) << c; p = q; } return o;
+}
 static std::vector<uint8_t> toWebp (const Image& i)
 {
 	WebPConfig c; WebPPicture p;
@@ -58,7 +63,7 @@ static std::vector<uint8_t> toWebp (const Image& i)
 	c.thread_level = 1; p.use_argb = 1; p.width = i.w; p.height = i.h;
 	WebPMemoryWriter w; WebPMemoryWriterInit (&w); p.writer = WebPMemoryWrite; p.custom_ptr = &w;
 	std::vector<uint8_t> out;
-	if (WebPPictureImportBGRX (&p, (const uint8_t*)i.px.data (), i.w * 4) && WebPEncode (&c, &p)) out.assign (w.mem, w.mem + w.size);
+	if ((seeThrough (i) ? WebPPictureImportBGRA : WebPPictureImportBGRX) (&p, (const uint8_t*)i.px.data (), i.w * 4) && WebPEncode (&c, &p)) out.assign (w.mem, w.mem + w.size);
 	WebPPictureFree (&p); WebPMemoryWriterClear (&w);
 	return out;
 }
@@ -66,6 +71,7 @@ std::vector<uint8_t> encode (const Image& i, Kind k)
 {
 	if (!i) return {};
 	if (k == Kind::webp && i.w <= WEBP_MAX_DIMENSION && i.h <= WEBP_MAX_DIMENSION) return toWebp (i);
+	const bool clear = seeThrough (i); if (clear && k == Kind::jpg) return encode (solid (i), k); // (a JPG has nothing to show through)
 	IWICImagingFactory* wic = Ui::get ().wic.p;
 	Com<IStream> s; Com<IWICBitmapEncoder> e; Com<IWICBitmapFrameEncode> f; Com<IPropertyBag2> bag; Com<IWICBitmap> b; Com<IWICFormatConverter> to;
 	if (FAILED (CreateStreamOnHGlobal (nullptr, TRUE, s.put ())) || FAILED (wic->CreateEncoder (k == Kind::jpg ? GUID_ContainerFormatJpeg : GUID_ContainerFormatPng, nullptr, e.put ()))) return {};
@@ -79,8 +85,8 @@ std::vector<uint8_t> encode (const Image& i, Kind k)
 		bag->Write (2, o, v);
 	}
 	f->Initialize (bag.p); f->SetSize ((UINT)i.w, (UINT)i.h);
-	WICPixelFormatGUID g = GUID_WICPixelFormat24bppBGR; f->SetPixelFormat (&g);
-	if (FAILED (wic->CreateBitmapFromMemory ((UINT)i.w, (UINT)i.h, GUID_WICPixelFormat32bppBGR, (UINT)i.w * 4, (UINT)(i.px.size () * 4), (BYTE*)i.px.data (), b.put ()))) return {};
+	WICPixelFormatGUID g = clear ? GUID_WICPixelFormat32bppBGRA : GUID_WICPixelFormat24bppBGR; f->SetPixelFormat (&g);
+	if (FAILED (wic->CreateBitmapFromMemory ((UINT)i.w, (UINT)i.h, clear ? GUID_WICPixelFormat32bppBGRA : GUID_WICPixelFormat32bppBGR, (UINT)i.w * 4, (UINT)(i.px.size () * 4), (BYTE*)i.px.data (), b.put ()))) return {};
 	if (FAILED (wic->CreateFormatConverter (to.put ())) || FAILED (to->Initialize (b.p, g, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) return {};
 	if (FAILED (f->WriteSource (to.p, nullptr)) || FAILED (f->Commit ()) || FAILED (e->Commit ())) return {};
 	STATSTG st {}; LARGE_INTEGER zero {}; ULONG got = 0; s->Stat (&st, STATFLAG_NONAME); s->Seek (zero, STREAM_SEEK_SET, nullptr);
@@ -134,8 +140,8 @@ bool copyPicture (HWND h, const Image& i, bool later)
 {
 	if (!i) return false;
 	BITMAPV5HEADER v {}; v.bV5Size = sizeof v; v.bV5Width = i.w; v.bV5Height = i.h; v.bV5Planes = 1; v.bV5BitCount = 32; v.bV5Compression = BI_RGB; v.bV5SizeImage = (DWORD)(i.px.size () * 4); v.bV5CSType = LCS_sRGB; v.bV5Intent = LCS_GM_IMAGES;
-	std::vector<uint32_t> up (i.px.size ()); // (these are kept bottom row first)
-	for (int y = 0; y < i.h; y++) std::copy_n (&i.px[(size_t)y * i.w], i.w, &up[(size_t)(i.h - 1 - y) * i.w]);
+	std::vector<uint32_t> up (i.px.size ()); const Image flat = seeThrough (i) ? solid (i) : Image (); const Image& from = flat ? flat : i; // (these are kept bottom row first. On white, where it's been cut out: the PNG beside it shows through)
+	for (int y = 0; y < i.h; y++) std::copy_n (&from.px[(size_t)y * i.w], i.w, &up[(size_t)(i.h - 1 - y) * i.w]);
 	const auto png = later ? std::vector<uint8_t> () : encode (i, Kind::png);
 	if (!openBoard (h)) return false;
 	EmptyClipboard ();

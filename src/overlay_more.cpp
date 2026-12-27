@@ -10,19 +10,20 @@ namespace nabbshot
 void Overlay::ask (int why)
 {
 	if (!hwnd || sel.w < 4 || sel.h < 4) return; // (tests answer for it: heard)
-	const int mine = ++serial; if (why != codesOnly) waiting = true;
+	const int mine = ++serial; if (why != codesOnly && why != toMark) waiting = true;
 	Reader::get ().ask ({shot.desk.image, sel, why != codesOnly, why != toHide, [h = hwnd, mine, why] (Reading r) { auto* p = new std::pair<int, Reading> (why, std::move (r)); if (!PostMessageW (h, WM_APP + 20, (WPARAM)mine, (LPARAM)p)) delete p; }}); redraw ();
 }
 void Overlay::setWords (bool on)
 {
 	if (on == words) return;
-	words = on; got = {}; wordA = wordB = -1; waiting = false; endTyping (); if (mixing) mix (false); picked = -1; if (on) ask (theWords); redraw ();
+	words = on; got = {}; wordA = wordB = -1; waiting = false; endTyping (); pop = Pop::none; typingSize = false; if (mixing) mix (false); picked = -1; if (on) ask (theWords); redraw ();
 }
 void Overlay::heard (int why, Reading r)
 {
 	waiting = false; for (auto& w : r.words) { w.box.x += sel.x; w.box.y += sel.y; } for (auto& w : r.codes) { w.box.x += sel.x; w.box.y += sel.y; }
 	if (why != toHide) { codes = r.codes; code = 0; }
 	const wchar_t* const unable = L"Windows can't read words yet: add a language with text recognition in its settings";
+	if (why == toMark) { marks = std::move (r.words); redraw (); return; } // (when it can't read any, the highlighter draws as it always did)
 	if (why == theWords && words) { if (!r.able) say (unable); else if (r.words.empty ()) say (r.codes.empty () ? L"No words found here" : L"No words here, only a code"); got = std::move (r); }
 	else if (why == justText)
 	{
@@ -124,7 +125,7 @@ void Overlay::codeTag (Canvas& c, float x, float y) // what a QR code on the sho
 void Overlay::setOff (bool on)
 {
 	if (on == (phase == Phase::set)) return;
-	if (on) { endTyping (); if (mixing) mix (false); setWords (false); picked = -1; flat = finished (*shot.desk.image, sel, list, *hidden); if (!flat) return; smallAt = 0; stale = true; focus = 0; typedSize = std::to_wstring (look.drop.w) + L"x" + std::to_wstring (look.drop.h); beside.bare = {}; fetch (); phase = Phase::set; }
+	if (on) { endTyping (); pop = Pop::none; typingSize = false; if (mixing) mix (false); setWords (false); picked = -1; flat = made (); if (!flat) return; smallAt = 0; stale = true; focus = 0; typedSize = std::to_wstring (look.drop.w) + L"x" + std::to_wstring (look.drop.h); beside.bare = {}; fetch (); phase = Phase::set; }
 	else { phase = Phase::edit; flat = {}; small_ = {}; preview = {}; slides.clear (); }
 	redraw ();
 }

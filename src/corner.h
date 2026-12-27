@@ -33,18 +33,20 @@ public:
 	void setUp (float scale) { s = scale; }
 	void resize (float by); void see (float);
 	float seen () const { return alpha; }
-	float zoomed () const { return zoom; }
+	float zoomed () const { return zx; } float zoomedDown () const { return zy; }
+	void stretch (int side, int down, POINT by, Box from, bool keep); // by its edges. keep: its shape
+	int edgeAt (float x, float y, bool upright) const; // -1, 0 or 1: which edge is there
 	Box place () const { RECT r; GetWindowRect (hwnd, &r); return Box::of (r); }
 protected:
 	void paint (Canvas&) override;
 	void newTarget () override { shown = {}; }
 	void moved () override;
 	void down () override;
-	void up () override { drag = sliding = false; }
+	void up () override { drag = sliding = false; gh = gv = 0; }
 	bool message (UINT, WPARAM, LPARAM, LRESULT&) override;
 	void closed () override { if (out.closed) out.closed (); }
 private:
-	Picture image; Out out; Com<ID2D1Bitmap> shown; float zoom = 1, alpha = 1; bool drag = false, sliding = false; POINT grab {}; D2D1_RECT_F slider {};
+	Picture image; Out out; Com<ID2D1Bitmap> shown; float zx = 1, zy = 1, alpha = 1; bool drag = false, sliding = false, cut = false; int gh = 0, gv = 0; Box was {}; POINT begun {}; POINT grab {}; D2D1_RECT_F slider {};
 };
 
 class Note : public Surface // a few words in the corner, for a moment
