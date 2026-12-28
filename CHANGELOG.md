@@ -1,6 +1,12 @@
 # Changelog
 
-## Next
+## 0.5.0
+
+A new look, the same one as Nabbit's, and a lot more to draw with.
+
+**The new look**
+- Dark and black and white, with a pixel font that's easy to read, moving titles and a grainy background. Color comes from your shots and what you draw.
+- The tools on the screen, the preview, the recording bar and Backdrop match.
 
 **Choosing**
 - Hold Shift for a square, while you drag and by the corners.
