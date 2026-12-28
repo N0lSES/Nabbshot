@@ -92,7 +92,7 @@ void Pin::paint (Canvas& c)
 	if (mx < 0 || (drag && !sliding) || gh || gv) return;
 	const float h = 34 * s, x = 34 * s, room = z.width - x; const bool wide = room > 210 * s; const float w = wide ? 236 * s : x; const auto bar = rect (z.width - w, 0, w, std::min (h, z.height));
 	c.fill (bar, colour::bg); c.frame (bar, colour::strong);
-	if (wide) { c.text (L"See-through", rect (bar.left + 10 * s, 0, 84 * s, h), 12 * s); slider = rect (bar.left + 104 * s, 0, 88 * s, h); const float t = (alpha - 0.2f) / 0.8f, y = std::round (h / 2); c.fill (rect (slider.left, y - 2 * s, 88 * s, 4 * s), colour::line); c.fill (rect (slider.left, y - 2 * s, 88 * s * t, 4 * s), colour::text); c.fill (rect (slider.left + 88 * s * t - 4 * s, y - 7 * s, 8 * s, 14 * s), colour::text); }
+	if (wide) { c.text (L"See-through", rect (bar.left + 10 * s, 0, 84 * s, h), 12 * s); slider = rect (bar.left + 104 * s, 0, 88 * s, h); const float t = (alpha - 0.2f) / 0.8f, y = std::round (h / 2); c.fill (rect (slider.left, y - s, 88 * s, 2 * s), 0x6A6A68); c.fill (rect (slider.left, y - 3 * s, 88 * s * t, 6 * s), colour::text); c.fill (rect (slider.left + 88 * s * t - 2 * s, y - 9 * s, 4 * s, 18 * s), colour::text); }
 	const auto q = rect (z.width - x, 0, x, std::min (h, z.height)); if (over (q)) c.fill (q, colour::hover); c.icon (L"M6 6l12 12M18 6L6 18", q, 16 * s, colour::text); hit (q, [this] { close (); });
 }
 void Pin::down () { if (in ({slider.left - 6 * s, slider.top, slider.right + 6 * s, slider.bottom}, mx, my)) { sliding = true; moved (); return; }
@@ -172,7 +172,7 @@ bool Menu::show ()
 }
 void Menu::paint (Canvas& c)
 {
-	const Box z = size (); const float w = (float)z.w; c.fill (rect (z), colour::bg); c.text (L"Nabbshot", rect (18 * s, 0, w, 52 * s), 14 * s, colour::text, true, Side::left, 1); float y = 52 * s;
+	const Box z = size (); const float w = (float)z.w; c.fill (rect (z), colour::bg); c.title (titles::nabbshot, 18 * s, 26 * s, s); float y = 52 * s;
 	for (const auto& r : rows)
 	{
 		if (r.look == 2) { c.fill (rect (0, std::round (y + 4 * s), w, 1), colour::line); y += 9 * s; }
