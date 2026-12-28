@@ -142,7 +142,7 @@ void Recorder::run ()
 			{
 				busy = alive; auto* rt = stage.rt.p; const double z = zoom.z * k, ox = (zoom.z > 1 ? zoom.x - a.w / zoom.z / 2 : 0), oy = (zoom.z > 1 ? zoom.y - a.h / zoom.z / 2 : 0); const auto X = [&] (double v) { return (float)((v - ox) * z); }; const auto Y = [&] (double v) { return (float)((v - oy) * z); };
 				rt->BeginDraw (); const D2D1_RECT_F all {X (0), Y (0), X (a.w), Y (a.h)}; rt->DrawBitmap (from.picture (), &all, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, nullptr);
-				const auto circle = [&] (double x, double y, float r, float solid) { const D2D1_ELLIPSE e {{X (x), Y (y)}, r, r}; rt->FillEllipse (&e, c.brush (0xFFD23F, 0.22f * solid).p); rt->DrawEllipse (&e, c.brush (0xFFD23F, solid).p, 3 * s); };
+				const auto circle = [&] (double x, double y, float r, float solid) { const D2D1_ELLIPSE e {{X (x), Y (y)}, r, r}; rt->FillEllipse (&e, c.brush (0xFFFF00, 0.22f * solid).p); rt->DrawEllipse (&e, c.brush (0xFFFF00, solid).p, 3 * s); };
 				for (const auto& r : rings) { const float q = (float)((now - r.t) / 0.5); circle (r.x, r.y, (12 + 20 * (1 - (1 - q) * (1 - q))) * s, 1 - q * q); } if (set.clicks && click && inside) circle (mx, my, 14 * s, 0.9f);
 				if (there && arrow) { const float q = (float)z; const D2D1_RECT_F r {X (mx) - (float)hot.x * q, Y (my) - (float)hot.y * q, X (mx) + (arrowSize.width - (float)hot.x) * q, Y (my) + (arrowSize.height - (float)hot.y) * q}; rt->DrawBitmap (arrow.p, &r, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, nullptr); }
 				if (now - keysAt < 1.7 && letters)

@@ -112,9 +112,9 @@ void Scroller::paint (Canvas& c)
 	if (shown) { const float w = (float)small_.w, h = (float)small_.h; const auto q = rect (std::round ((W - w) / 2), room.top + 4 * s, w, h); c.rt->DrawBitmap (shown.p, &q, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, nullptr); c.fill (rect (q.left, q.bottom - 2 * s, w, 2 * s), colour::text); }
 	const std::wstring say = was == Joiner::Got::lost ? L"Too fast: scroll back a little" : ended ? L"That's the end of it" : self ? L"Move the mouse to take over" : L"Scroll as usual, up or down";
 	c.text (say, rect (pad, room.bottom, W - pad * 2, 44 * s), 12 * s, was == Joiner::Got::lost ? colour::text : colour::muted);
-	const auto put_ = [&] (D2D1_RECT_F q, const wchar_t* t, bool on, bool red, std::function<void ()> go) { if (red) c.block (q, s, over (q)); else if (on) c.picked (q, s); else if (over (q)) c.fill (q, colour::hover); c.text (t, red ? solid (q, s) : q, 12 * s, red ? colour::ink : on ? colour::text : colour::muted, true, Side::middle); hit (q, std::move (go)); };
+	const auto put_ = [&] (D2D1_RECT_F q, const wchar_t* t, bool on, bool red, std::function<void ()> go) { c.button (q, s, on ? Canvas::Key::on : over (q) ? Canvas::Key::hot : Canvas::Key::plain); c.text (t, q, 12 * s, colour::text, true, Side::middle); hit (q, std::move (go)); };
 	const float y = H - b * 2, half = std::round (W / 2); put_ (rect (0, y, half, b), self ? L"Stop" : L"Scroll for me", self, false, [this] { setSelf (!self); }); put_ (rect (half, y, W - half, b), L"Start over", false, false, [this] { setSelf (false); joined = Joiner ((int)(20 * s)); was = Joiner::Got::same; shown = {}; see (grabArea (area)); redraw (); });
 	put_ (rect (0, y + b, half, b), L"Close (Esc)", false, false, [this] { close (); }); put_ (rect (half, y + b, W - half, b), L"Done", false, true, [this] { finish (); });
-	c.fill (rect (0, y, W, 1), colour::line); c.fill (rect (0, y + b, W, 1), colour::line); c.fill (rect (half, y, 1, b * 2), colour::line); c.frame (rect (z), colour::strong);
+	c.frame (rect (z), colour::strong);
 }
 } // namespace nabbshot

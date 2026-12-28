@@ -1,120 +1,24 @@
-// Nabbit's look for this window: the parts CSS can't draw by itself, on one grid of 2 px cells with one dither pattern.
-// The same as Nabbit's own (its src/look.js): the light main button whose end breaks up into dots, titles that drift,
-// the grunge and the big faint name behind the page, points tied to the mouse, and the light under it. look.css has the rest.
+// The titles, in dots: pictures of each page's name, drawn once. look.css has the rest of the look.
 (() => {
 	'use strict';
 	const PICS = {"Nabbshot": [405, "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"], "Settings": [348, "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"], "Compare": [383, "iVBORw0KGgoAAAANSUhEUgAAAX8AAABYCAQAAAC3kz/WAAAFdUlEQVR42u2dW3bjIAyGlZzuSF4TXhOsyVqT5yFp00l9EVgiYP+fz7xMWwziR+Yi4DYTAFflDhMAyB8AyB8AyB8AyB8AyB8AyB8AyB8AyB8AyB8AyB8AyB8AyB8AyB8AyB8AyB8AyB+AdvhS/RY/HyI+9DZ5/kskMD34PLfdzY6BwkHRLzcEQSMAbcufKTpI/8VICVUA2pR/oOj+fqEBlQDaG/rGCuInYppQCaA1+UcKlXKABgAak3+oJv5HAwioCNCS/OsC+YNm5O8727M0/B1REYAamfmpe+5hgvgBNbPqGyr7fSx9gUvKP2fOXxt2Ic8VZdltVuurGq/FuMcUAL+lnVZTfM+hPjdbM2AvO/FzmoAXy72duyWmrG6u/CpTOpT67WfKg9XWzdWALrRmfn9qEWZSPmGeCtKfdt4QdnK2/tZpjm9p8RwP5oZm3vjbx88nZbnjzErLlqN5y3p+10sTjTUQt/Oor4R5LynF813oSV1BXFTsV/G5UP4hI+WgFiYXyz/aVvtuXeuIhfJfr9XooIGgl3/Y8UFHn5DVjKLjV2ZL/iFDzNGoKrbkX+b5/OW/XaJp46/0tRUMchmPyz+YyJ8y0rEQ/3rhw8bvT2qBsVlz5NmaSeGKPLuxJY2WnTSwYov62120QzO7sIvc0D1tgDcXxUXVW1WpFU7iFyBjF32wYotWd3vZhl14BXGU7YSIRE00ADZsAGw2G/i/e7G0RexF/vZRQKGp0sXTxVNFc/Hbu4kFJ9im/O07CDUl5/XVsG743LR9PTqJXcifXcQRKkcytfI1qtXw2bzrU+FbeG+y33/+uNK6AeX+3t+6m+XlrEIP3r+vdNv3/1zFGiF7DnCgGw00/oQniLt1uOSgk/67Pu3Jn6u+S5or0Xdk1Xc81P8DU3Z0O6ll78+b/uK2+ySDChIa/6Q77EhIaMj6G84MDtwr95j5LlHY0su+ROlPOomGn/87qgF1HHFPp7zptsWMhyUniwewyKaYl39qtZFHU51pM1aSDA+nGU3kX+YCdbtD1LboyfunotnjsiO4yGgtez0tNs9POjBojTTRpIhEmShuBBKzo4Xz6lYsDznsC3H7e1mt4F437eQeZPaIuBeDwy6pcDUg1j/jE5yTsmgd/riDgvzBYaZiIfNZ5I8Dzq/r+RlGgPyvScDZSpD/leUPIH90fCB/OvWCP4D9m5I/04SPb6NRVePBsAdy3yp7O/iMn5Z/JN8D1OHbytfVk+PqcoN1e68+WPqebV5rAHI4B3whb21bQ9L8sNk4HviuNoDNrqHfSy25XwBdDraGdXLioerWdhNRuoegkH6NjqvUGrZ/ZbzYfq44Ev+J4PPMQb+ROVOVcnPl071L8nvMFmmv7y+V55+jWTTgWcV/xZLLp2Z+UvUFmFip6HJZ8Ut3dkh1NHBvYFz/3gBSZybtzZP2IX/5jPw/3wB8uj9XvUNeFkZXgu7Puvw/ceOKOOfguveHpU67gT4qFM28f6pe1PSWyYSOj1F1p26tkfy/KPcDq39e4rfPQbqo/Neuj5Iu7FGh1u4ZkvSqoOScg97vjhSHu9OsuhZS3TFW8P57B1pYil+cCz+eoNefHC4OHAykKyapfLD27juH0InrjMSgKLy4fFv6ItcRCCXFrZnDQds+6s+7AViqUPJC3oQGlxH4w3RJWfiyHDzecZbJzlHdkIWS2meW2/b3mWzeLsZLhaQ56SFRUt+oqml9kj0Dn5ODnJt0+5u/T8b3+j5s+7pdlxW3+i7Zdnym4jsMPq7CP5q4zQSo7bC2nOu/Afb6AgD5AwD5AwD5AwD5AwD5AwD5A8gfAMgfAMgfgMuAoAcA7w8A5A8A5A8A5A8A5A8A5A/A6fgHjfQTdKd/yXIAAAAASUVORK5CYII="], "Recording": [427, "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"], "Your buttons": [528, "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"]}; // the titles, drawn (name: width, picture)
-	const PANELS = 'aside, .settings > div, li, .ready button, #busy, footer', NAME = 'Nabbshot';
 	const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
-	const at = (x, y) => (BAYER[(y & 7) * 8 + (x & 7)] + .5) / 64, calm = matchMedia('(prefers-reduced-motion: reduce)'), root = document.documentElement;
-	const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), INK = [235, 235, 230], ink = `rgb(${INK})`;
-	const add = (tag, cls, to = document.body) => { const e = document.createElement(tag); e.className = cls; e.setAttribute('aria-hidden', 'true'); to.append(e); return e; };
-
-	// ---------- The stroke under what's picked, and the fading end of a picked row ----------
-	function stroke(w, h) { const c = canvas(w, h), g = c.getContext('2d'); g.fillStyle = ink; for (let y = 0; y < h; y++) { const wob = .78 + .5 * Math.abs(Math.sin((y + 1) * 12.9898) % 1); for (let x = 0; x < w; x++) if (at(x, y) < Math.min(1, (1 - x / w) * 1.7) * wob) g.fillRect(x, y, 1, 1); } return `url(${c.toDataURL()})`; }
-	function fade() { const c = canvas(24, 8), g = c.getContext('2d'); g.fillStyle = `rgba(${INK},.1)`; for (let y = 0; y < 8; y++) for (let x = 0; x < 24; x++) if (at(x, y) < 1 - (x + .5) / 24) g.fillRect(x, y, 1, 1); return `url(${c.toDataURL()})`; }
-	root.style.setProperty('--stroke', stroke(24, 4)); root.style.setProperty('--stroke-s', stroke(12, 3)); root.style.setProperty('--pick', fade());
-
-	// ---------- The main button ----------
-	const FRAMES = 16, END = 28, made = new Map();
-	function raise(b) { const w = b.offsetWidth, h = b.offsetHeight, key = `${w},${h}`; if (w < 8 || h < 8 || b.kKey === key) return; b.kKey = key; if (!made.has(key)) made.set(key, block(w, h, INK)); b.style.setProperty('--rs', made.get(key)); }
-	function block(w, h, c) {
-		const lum = c[0] + c[1] + c[2] > 384, mix = (k, to) => c.map((v) => Math.round(v + (to - v) * k)), tiny = w < 40;
-		const T = lum ? [mix(1, 255), mix(0.5, 255), mix(0.04, 0), mix(0.19, 0), mix(0.36, 0)] : [mix(0.32, 255), mix(0.15, 255), mix(0.03, 255), mix(0.18, 0), mix(0.5, 0)];
-		const cv = canvas(w, h * FRAMES), g = cv.getContext('2d'), im = g.createImageData(w, h * FRAMES), fall = (d) => Math.max(0, Math.min(1, 1.3 - (d + 0.5) / 4));
-		for (let f = 0; f < FRAMES; f++) for (let y = 0; y < h; y++) {
-			const row = y >> 1, ph = row * 0.55, ebb = tiny ? 0 : (Math.sin(f / FRAMES * Math.PI * 2 + ph) - Math.sin(ph)) * 5;
-			for (let x = 0; x < w; x++) {
-				const e = (x & ~1) - (w - END) - ebb; if (!tiny && e >= 0 && at((x >> 1) - f, row) >= 1.06 - (e + 1) / (END - ebb)) continue;
-				const v = (fall(Math.min(x, y)) - fall(h - 1 - y)) * 2, n = Math.sign(v) * Math.min(2, Math.floor(Math.abs(v) + at(x - f, y) * 0.98));
-				im.data.set([...T[2 - n], 255], ((f * h + y) * w + x) * 4);
-			}
-		}
-		g.putImageData(im, 0, 0); return `url(${cv.toDataURL()})`;
-	}
-	const sized = new ResizeObserver((l) => l.forEach((e) => raise(e.target)));
-
-	// ---------- Titles ----------
-	const heads = new Map(), FONT = "'Sui Generis', Michroma, sans-serif";
-	function written(words) { const g = canvas(1, 1).getContext('2d'), f = `700 68px ${FONT}`; g.font = f; const c = canvas(Math.ceil(g.measureText(words).width) + 12, 88), k = c.getContext('2d'); k.font = f; k.textBaseline = 'middle'; k.fillStyle = k.strokeStyle = '#fff'; k.lineWidth = 7; k.fillText(words, 4, 44); if (!document.fonts.check("20px 'Sui Generis'")) k.lineJoin = 'round', k.strokeText(words, 4, 44); return c; }
+	const at = (x, y) => (BAYER[(y & 7) * 8 + (x & 7)] + .5) / 64, canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+	const heads = new Map(); // h1 → { words, pic, cv, done }
 	function heading(el) {
 		const words = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join('').trim(), p = PICS[words], had = heads.get(el);
-		if (!words || (had && had.words === words && had.cv.isConnected)) return; if (had) had.cv.remove();
-		const me = { words, el, cv: add('canvas', 'k-head', el), last: -1e9 }; heads.set(el, me); el.classList.add('k-titled');
-		if (p) { const i = new Image(); i.src = `data:image/png;base64,${p[1]}`; i.decode().then(() => { me.pic = i; run(); }, () => el.classList.remove('k-titled')); } else document.fonts.load(`20px ${FONT}`).then(() => { me.pic = written(words); run(); }, () => el.classList.remove('k-titled')); // (a name you gave it)
+		if (had && had.words === words && had.cv.isConnected) return; if (had) { had.cv.remove(); heads.delete(el); el.classList.remove('k-titled'); el.style.width = ''; } if (!p) return; // (a name with no picture stays plain text)
+		const me = { words, cv: canvas(1, 1) }; me.cv.className = 'k-head'; me.cv.setAttribute('aria-hidden', 'true'); heads.set(el, me);
+		const i = new Image(); i.src = `data:image/png;base64,${p[1]}`; i.decode().then(() => { me.pic = i; el.classList.add('k-titled'); el.append(me.cv); draw(); }, () => heads.delete(el));
 	}
-	function fitHead(me) {
-		if (!me.pic || !me.el.offsetWidth) return false; const cells = Math.round(parseFloat(getComputedStyle(me.el).fontSize) / 2), S = 4, w = me.pic.width * cells * S / 68, h = me.pic.height * cells * S / 68, W = Math.ceil(w / S) + 8, H = Math.round(cells * 1.6) + 4, big = canvas(W * S, H * S);
-		big.getContext('2d').drawImage(me.pic, 4 * S, (H * S - h) / 2, w, h); Object.assign(me, { src: big, W, H, mid: canvas(W, H) }); me.cv.width = W; me.cv.height = H; Object.assign(me.cv.style, { width: `${W * 2}px`, height: `${H * 2}px` }); me.el.style.width = `${Math.ceil(w / S) * 2}px`; return true;
-	}
-	function drawHead(me, ms) {
-		const { W, H, src, mid, cv } = me, t = ms / 1000, wave = (s) => Math.sin(t * 2 * Math.PI / s), m = mid.getContext('2d', { willReadFrequently: true });
-		m.setTransform(1, 0, 0, 1, 0, 0); m.clearRect(0, 0, W, H); m.imageSmoothingQuality = 'high';
-		m.translate(W / 2 + wave(11.3) * 1.2, H / 2 + wave(8.1) * 0.7); m.rotate(wave(13.7) * (W > 220 ? 0.35 : 0.6) * Math.PI / 180); m.drawImage(src, -W / 2, -H / 2, W, H);
-		const a = m.getImageData(0, 0, W, H), d = a.data, c = INK;
-		for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) { if (d[i + 3] / 255 < 0.42 + at(x, y) * 0.2) { d[i + 3] = 0; continue; } d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255; }
-		cv.getContext('2d').putImageData(a, 0, 0);
-	}
-
-	// ---------- Behind the page ----------
-	const back = add('canvas', 'k-back'), dust = new Image(); document.body.prepend(back);
-	// The grunge picture has edges. Each piece runs into the next through a band of scattered dots, and every other row starts elsewhere.
-	function grime(W, H) {
-		const w = dust.width, h = dust.height, B = 88, X = w - B, Y = h - B, t = canvas(w, h).getContext('2d', { willReadFrequently: true }), out = new Uint8Array(W * H); t.drawImage(dust, 0, 0); const a = t.getImageData(0, 0, w, h).data;
-		const chance = (x, y) => { const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return n - Math.floor(n); };
-		for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
-		  const c = chance(x, y); let r = Math.floor(y / Y), v = y - r * Y; if (r && v < B && c > v / B) { r--; v += Y; }
-		  let u = x + (r % 3) * 184, k = Math.floor(u / X); u -= k * X; if (k && u < B && chance(y, x) > u / B) u += X;
-		  out[i] = a[(v * w + u) * 4 + 3];
-		}
-		return out;
-	}
-	async function paintBack() {
-		const W = Math.ceil(innerWidth / 2), H = Math.ceil(innerHeight / 2), p = PICS[NAME], big = new Image(); big.src = `data:image/png;base64,${p[1]}`; dust.src ||= getComputedStyle(root).getPropertyValue('--grunge').trim().slice(5, -2);
-		try { await dust.decode(); await big.decode(); } catch { return; }
-		const g = canvas(W, H).getContext('2d'), n = canvas(W, H).getContext('2d'), S = 1.44; g.drawImage(big, 8, H - big.height * S - 4, big.width * S, big.height * S); n.filter = 'blur(9px)'; n.drawImage(g.canvas, 0, 0); n.drawImage(g.canvas, 0, 0);
-		const word = g.getImageData(0, 0, W, H).data, near = n.getImageData(0, 0, W, H).data, dirt = grime(W, H), im = g.createImageData(W, H), o = im.data;
-		for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) { const a = word[i + 3] > 128 ? (at(x, y) < .55 ? 23 : 0) : dirt[i >> 2] && near[i + 3] / 255 * .9 < at(x, y) ? 26 : 0; o[i] = INK[0]; o[i + 1] = INK[1]; o[i + 2] = INK[2]; o[i + 3] = a; }
-		back.width = W; back.height = H; back.getContext('2d').putImageData(im, 0, 0);
-	}
-	let later = 0; addEventListener('resize', () => { clearTimeout(later); later = setTimeout(paintBack, 120); }); paintBack();
-
-	// ---------- Points tied to the mouse, and the light under it ----------
-	const net = add('canvas', 'k-net'), lamp = add('canvas', 'k-lamp'), R = 44, REACH = 92, dots = []; back.after(net); lamp.width = lamp.height = R * 2;
-	let mouse = null, moved = 0;
-	function points(dt) {
-		const W = Math.ceil(innerWidth / 2), H = Math.ceil(innerHeight / 2), g = net.getContext('2d'); if (net.width !== W || net.height !== H) { net.width = W; net.height = H; }
-		const want = Math.round(W * H / 3500); while (dots.length < want) dots.push({ x: Math.random() * W, y: Math.random() * H, vx: (Math.random() - .5) * 5, vy: (Math.random() - .5) * 5, big: Math.random() < .25 }); dots.length = want; g.clearRect(0, 0, W, H);
-		const mx = mouse ? mouse.clientX / 2 : 0, my = mouse ? mouse.clientY / 2 : 0;
-		for (const p of dots) {
-			p.x = (p.x + p.vx * dt + W) % W; p.y = (p.y + p.vy * dt + H) % H; const x = Math.round(p.x), y = Math.round(p.y), d = mouse ? Math.hypot(mx - x, my - y) : 1e9;
-			if (d < REACH) { const near = 1 - d / REACH, k = Math.ceil(Math.max(Math.abs(mx - x), Math.abs(my - y))) || 1; g.fillStyle = `rgba(${INK},.62)`; for (let i = 0; i <= k; i++) { const f = i / k, a = Math.round(mx + (x - mx) * f), b = Math.round(my + (y - my) * f); if (at(a, b) < Math.min(1, near * 1.15 + .12) * (1 - f * .35)) g.fillRect(a, b, 1, 1); } const s = near > .5 ? 3 : 2; g.fillRect(x - (s >> 1), y - (s >> 1), s, s); }
-			else { g.fillStyle = `rgba(${INK},.3)`; const s = p.big ? 2 : 1; g.fillRect(x, y, s, s); }
+	function draw() { // on cells of 2 pixels, solid or not there at all
+		for (const [el, me] of heads) {
+			if (!el.isConnected) { heads.delete(el); continue; } if (me.done || !me.pic || !el.offsetWidth) continue; me.done = true;
+			const cells = Math.round(parseFloat(getComputedStyle(el).fontSize) / 2), S = 4, w = me.pic.width * cells * S / 68, h = me.pic.height * cells * S / 68, W = Math.ceil(w / S) + 8, H = Math.round(cells * 1.6) + 4, big = canvas(W * S, H * S), g = Object.assign(me.cv, { width: W, height: H }).getContext('2d');
+			big.getContext('2d').drawImage(me.pic, 4 * S, (H * S - h) / 2, w, h); g.imageSmoothingQuality = 'high'; g.drawImage(big, 0, 0, W, H); Object.assign(me.cv.style, { width: `${W * 2}px`, height: `${H * 2}px` }); el.style.width = `${Math.ceil(w / S) * 2}px`;
+			const a = g.getImageData(0, 0, W, H), d = a.data; for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) d.set(d[i + 3] / 255 < .42 + at(x, y) * .2 ? [0, 0, 0, 0] : [255, 255, 255, 255], i); g.putImageData(a, 0, 0);
 		}
 	}
-	function shine() {
-		const p = mouse && !calm.matches && mouse.target.closest?.(PANELS); lamp.style.visibility = p ? 'visible' : 'hidden'; if (!p) return;
-		const q = p.getBoundingClientRect(), cx = mouse.clientX >> 1, cy = mouse.clientY >> 1, g = lamp.getContext('2d'), D = R * 2; lamp.style.transform = `translate(${(cx - R) * 2}px, ${(cy - R) * 2}px)`; g.clearRect(0, 0, D, D); g.fillStyle = ink;
-		for (let y = Math.max(0, Math.ceil(q.top / 2) - cy + R); y < Math.min(D, Math.floor(q.bottom / 2) - cy + R); y++) for (let x = Math.max(0, Math.ceil(q.left / 2) - cx + R); x < Math.min(D, Math.floor(q.right / 2) - cx + R); x++) { const f = 1 - Math.hypot(x - R, y - R) / R; if (f > 0 && at(x + cx - R, y + cy - R) < f * f * (3 - 2 * f) * .8) g.fillRect(x, y, 1, 1); }
-	}
-	addEventListener('mousemove', (e) => { mouse = e; moved = performance.now(); shine(); run(); }, { passive: true }); root.addEventListener('mouseleave', () => { mouse = null; shine(); });
-
-	// ---------- One clock (16 pictures a second for titles, 30 for the points, every frame while the mouse moves; none in the background) ----------
-	let raf = 0, lastNet = 0;
-	function frame(ms) {
-		raf = 0; if (document.hidden) return; const quiet = calm.matches;
-		for (const [el, h] of heads) { if (!el.isConnected) { heads.delete(el); continue; } if (!el.offsetWidth || (!h.src && !fitHead(h))) continue; if (quiet ? h.last === -1e9 : ms - h.last > 60) { drawHead(h, quiet ? 0 : ms); h.last = ms; } }
-		if (!quiet && (ms - lastNet > 31 || performance.now() - moved < 400)) { points(Math.min(.1, (ms - lastNet) / 1000)); lastNet = ms; }
-		if (!quiet) { if (document.hasFocus()) raf = requestAnimationFrame(frame); else setTimeout(run, 500); }
-	}
-	function run() { if (!raf) raf = requestAnimationFrame(frame); }
-	addEventListener('focus', run); document.addEventListener('visibilitychange', run);
-
-	// ---------- Sliders' filled part (--a to --b), and what's new on the page ----------
-	const fill = (r) => { const lo = +r.min || 0, hi = +(r.max || 100), p = (v) => `${(v - lo) / (hi - lo || 1) * 100}%`, z = lo < 0 && hi > 0 ? 0 : lo; r.style.setProperty('--a', p(Math.min(z, r.value))); r.style.setProperty('--b', p(Math.max(z, r.value))); };
-	const value = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'); Object.defineProperty(HTMLInputElement.prototype, 'value', { ...value, set(v) { value.set.call(this, v); if (this.type === 'range') fill(this); } });
-	addEventListener('input', (e) => { if (e.target.type === 'range') fill(e.target); }, true);
-	let soon = false;
-	function scan() { soon = false; document.querySelectorAll('button.red').forEach((b) => { if (!b.kSized) { b.kSized = true; sized.observe(b); } }); document.querySelectorAll('h1').forEach(heading); document.querySelectorAll('input[type=range]').forEach(fill); run(); }
-	new MutationObserver(() => { if (!soon) { soon = true; setTimeout(scan, 30); } }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'max', 'min'], characterData: true }); scan();
+	let soon = false; const scan = () => { soon = false; document.querySelectorAll('h1').forEach(heading); draw(); };
+	new MutationObserver(() => { if (!soon) { soon = true; setTimeout(scan, 30); } }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'], characterData: true }); scan();
 })();

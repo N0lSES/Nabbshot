@@ -27,7 +27,7 @@ void Preview::paint (Canvas& c)
 	c.text (std::to_wstring (image->w) + L" \u00D7 " + std::to_wstring (image->h), rect (13 * s, y, w - 26 * s, foot), 12 * s, colour::muted, false, Side::right);
 	y += foot; c.fill (rect (0, y, w, 1), colour::line);
 	const std::pair<const wchar_t*, std::function<void ()>> acts[] = {{L"Edit", out.edit}, {L"Save", out.save}, {L"Pin", out.pin}, {L"Close", [this] { close (); }}};
-	for (int i = 0; i < 4; i++) { const auto r = rect (std::round (w / 4 * (float)i), y + 1, std::round (w / 4), bar); if (over (r)) c.fill (r, colour::hover); c.text (acts[i].first, r, 12 * s, colour::text, true, Side::middle); if (i) c.fill (rect (r.left, y, 1, bar), colour::line); hit (r, acts[i].second); }
+	for (int i = 0; i < 4; i++) { const auto r = rect (std::round (w / 4 * (float)i), y + 1, std::round (w / 4), bar); c.button (r, s, over (r) ? Canvas::Key::hot : Canvas::Key::plain); c.text (acts[i].first, r, 12 * s, colour::text, true, Side::middle); hit (r, acts[i].second); }
 	c.frame (rect (0, 0, w, (float)z.h), colour::strong);
 }
 void Preview::moved ()
@@ -92,8 +92,8 @@ void Pin::paint (Canvas& c)
 	if (mx < 0 || (drag && !sliding) || gh || gv) return;
 	const float h = 34 * s, x = 34 * s, room = z.width - x; const bool wide = room > 210 * s; const float w = wide ? 236 * s : x; const auto bar = rect (z.width - w, 0, w, std::min (h, z.height));
 	c.fill (bar, colour::bg); c.frame (bar, colour::strong);
-	if (wide) { c.text (L"See-through", rect (bar.left + 10 * s, 0, 84 * s, h), 12 * s); slider = rect (bar.left + 104 * s, 0, 88 * s, h); const float t = (alpha - 0.2f) / 0.8f, y = std::round (h / 2); c.fill (rect (slider.left, y - s, 88 * s, 2 * s), 0x6A6A68); c.fill (rect (slider.left, y - 3 * s, 88 * s * t, 6 * s), colour::text); c.fill (rect (slider.left + 88 * s * t - 2 * s, y - 9 * s, 4 * s, 18 * s), colour::text); }
-	const auto q = rect (z.width - x, 0, x, std::min (h, z.height)); if (over (q)) c.fill (q, colour::hover); c.icon (L"M6 6l12 12M18 6L6 18", q, 16 * s, colour::text); hit (q, [this] { close (); });
+	if (wide) { c.text (L"See-through", rect (bar.left + 10 * s, 0, 84 * s, h), 12 * s); slider = rect (bar.left + 104 * s, 0, 88 * s, h); const float t = (alpha - 0.2f) / 0.8f, y = std::round (h / 2); (void)y; c.slider (slider, t, s); }
+	const auto q = rect (z.width - x, 0, x, std::min (h, z.height)); c.button (q, s, over (q) ? Canvas::Key::hot : Canvas::Key::plain); c.icon (L"M6 6l12 12M18 6L6 18", q, 16 * s, colour::text); hit (q, [this] { close (); });
 }
 void Pin::down () { if (in ({slider.left - 6 * s, slider.top, slider.right + 6 * s, slider.bottom}, mx, my)) { sliding = true; moved (); return; }
 	gh = edgeAt (mx, my, false); gv = edgeAt (mx, my, true); if (gh || gv) { was = place (); GetCursorPos (&begun); return; } drag = true; POINT p; GetCursorPos (&p); const Box b = place (); grab = {p.x - b.x, p.y - b.y}; }
@@ -150,7 +150,7 @@ bool Count::show (const Monitor& m)
 	s = m.scale; const int z = (int)(130 * s); if (!create (L"Nabbshot timer", {m.box.x + (m.box.w - z) / 2, m.box.y + (m.box.h - z) / 2, z, z}, WS_EX_TOPMOST | WS_EX_NOACTIVATE)) return false;
 	leaveOut (hwnd); drawNow (); ShowWindow (hwnd, SW_SHOWNOACTIVATE); SetTimer (hwnd, 1, 1000, nullptr); return true;
 }
-void Count::paint (Canvas& c) { const float z = 130 * s; c.fill (rect (0, 0, z, z), colour::bg); c.text (std::to_wstring (left_), rect (0, 0, z, z), 60 * s, colour::text, false, Side::middle, true); c.frame (rect (0, 0, std::floor (z), std::floor (z)), colour::text, 2 * s); }
+void Count::paint (Canvas& c) { const float z = 130 * s; c.fill (rect (0, 0, z, z), colour::bg); c.text (std::to_wstring (left_), rect (0, 0, z, z), 52 * s, colour::text, false, Side::middle); c.frame (rect (0, 0, std::floor (z), std::floor (z)), colour::strong); }
 bool Count::message (UINT m, WPARAM w, LPARAM, LRESULT& r)
 {
 	r = 0; if (m == WM_MOUSEACTIVATE) { r = MA_NOACTIVATE; return true; }
@@ -177,9 +177,9 @@ void Menu::paint (Canvas& c)
 	{
 		if (r.look == 2) { c.fill (rect (0, std::round (y + 4 * s), w, 1), colour::line); y += 9 * s; }
 		const auto q = rect (0, std::round (y), w, height (r)); const bool on = over (q);
-		if (r.look == 1) c.block (q, s, on); else if (on) c.fill (q, colour::hover);
-		const uint32_t ink = r.look == 1 ? colour::ink : r.look == 3 ? colour::muted : colour::text; auto t = q; t.left += 18 * s; t.right -= (r.look == 1 ? 34 : 18) * s;
-		c.text (r.name, t, 13 * s, ink, r.look == 1); c.text (r.key, t, 12 * s, r.look == 1 ? colour::ink : colour::muted, false, Side::right);
+		if (on) c.fill (q, colour::row);
+		const uint32_t ink = r.look == 3 ? colour::muted : colour::text; auto t = q; t.left += 18 * s; t.right -= 18 * s;
+		c.text (r.name, t, 13 * s, ink, r.look == 1); c.text (r.key, t, 12 * s, colour::muted, false, Side::right);
 		hit (q, [this, go = r.go] { close (); if (go) go (); }); y += height (r);
 	}
 	c.frame (rect (z), colour::strong);

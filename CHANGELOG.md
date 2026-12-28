@@ -1,5 +1,14 @@
 # Changelog
 
+## Next
+
+A plainer look that's easier to read.
+
+- Ordinary flat gray buttons, and Windows' own font everywhere: the window, the tools on the screen, the preview, the recording bar and Backdrop.
+- No more grainy background, and nothing in the window moves by itself.
+- Grays are plain gray now, without the warm tint.
+- The colours to draw with and Backdrop's blends are full strength: pure red, yellow, green, blue and so on. Colours you picked yourself are kept, and shots you've already taken stay as they are.
+
 ## 0.5.1
 
 - Fixed: the new look came out half finished: another font, no moving titles or background, and a main button you couldn't read.

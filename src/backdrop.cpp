@@ -59,8 +59,8 @@ static float corner (float x, float y, const Box& b, float r) // how much of a p
 static uint32_t over (uint32_t a, uint32_t b, float t) { uint32_t o = 0xFF000000u; for (int c = 0; c < 24; c += 8) o |= (uint32_t)std::lround ((float)((a >> c) & 255) * (1 - t) + (float)((b >> c) & 255) * t) << c; return o; }
 Image sideBySide (const Image& a, const Image& b)
 {
-	if (seeThrough (a) || seeThrough (b)) return sideBySide (solid (a, 0x0C0C0C), solid (b, 0x0C0C0C));
-	const bool over = std::max (a.w, b.w) > std::max (a.h, b.h) * 2; const int gap = 16; Image o (over ? std::max (a.w, b.w) : a.w + gap + b.w, over ? a.h + gap + b.h : std::max (a.h, b.h), 0xFF0C0C0C); // (wide ones go under each other)
+	if (seeThrough (a) || seeThrough (b)) return sideBySide (solid (a, 0x000000), solid (b, 0x000000));
+	const bool over = std::max (a.w, b.w) > std::max (a.h, b.h) * 2; const int gap = 16; Image o (over ? std::max (a.w, b.w) : a.w + gap + b.w, over ? a.h + gap + b.h : std::max (a.h, b.h), 0xFF000000); // (wide ones go under each other)
 	const auto put = [&] (const Image& i, int x, int y) { for (int r = 0; r < i.h; r++) std::copy_n (&i.px[(size_t)r * i.w], i.w, &o.px[(size_t)(y + r) * o.w + x]); }; put (a, 0, 0); put (b, over ? 0 : a.w + gap, over ? a.h + gap : 0); return o;
 }
 Image onBackdrop (const Image& shot, const Backdrop& b, const Beside& x, float k)
@@ -91,7 +91,7 @@ Image onBackdrop (const Image& shot, const Backdrop& b, const Beside& x, float k
 		for (int y = 0; y < c.h; y++) for (int m = 0; m < c.w; m++)
 		{
 			const int a = c.x + m, e = c.y + y; if (a < 0 || e < 0 || a >= o.w || e >= o.h) continue;
-			uint32_t v; if (y < p.bar) { const float u = (float)p.bar / 34, cy = 17 * u; float dot = 0; for (int i = 0; i < 3; i++) dot = std::max (dot, std::clamp (5 * u - std::hypot ((float)m + 0.5f - (18 + 17 * (float)i) * u, (float)y + 0.5f - cy) + 0.5f, 0.f, 1.f)); v = over (0xFF1B1B1A, 0xFF6A6A66, dot); } else v = card.at (m, y - p.bar);
+			uint32_t v; if (y < p.bar) { const float u = (float)p.bar / 34, cy = 17 * u; float dot = 0; for (int i = 0; i < 3; i++) dot = std::max (dot, std::clamp (5 * u - std::hypot ((float)m + 0.5f - (18 + 17 * (float)i) * u, (float)y + 0.5f - cy) + 0.5f, 0.f, 1.f)); v = over (0xFF1C1C1C, 0xFF6A6A6A, dot); } else v = card.at (m, y - p.bar);
 			const float in = (r > 0 && !(cut && n + 1 == p.cards.size ()) ? corner ((float)a + 0.5f, (float)e + 0.5f, c, r) : 1) * (float)(v >> 24) / 255; v |= 0xFF000000u; if (in > 0) o.at (a, e) = in >= 1 ? v : over (o.at (a, e), v, in);
 		}
 	}

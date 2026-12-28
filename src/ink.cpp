@@ -152,7 +152,7 @@ void draw (Canvas& c, const Shape& s, const Under& under, int caret)
 		case Tool::cut: // (closed up at the end: until then, what goes is crossed out)
 		{
 			const Box& z = under.area; const bool sides = s.sides (); const D2D1_RECT_F band = sides ? D2D1_RECT_F {r.left, (float)z.y, r.right, (float)z.bottom ()} : D2D1_RECT_F {(float)z.x, r.top, (float)z.right (), r.bottom};
-			c.fill (band, 0x0C0C0C, 0.72f); c.rt->PushAxisAlignedClip (&band, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); const auto pale = c.brush (colour::white, 0.22f); const float wide = band.right - band.left, tall = band.bottom - band.top, step = 14 * s.k;
+			c.fill (band, 0x000000, 0.72f); c.rt->PushAxisAlignedClip (&band, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); const auto pale = c.brush (colour::white, 0.22f); const float wide = band.right - band.left, tall = band.bottom - band.top, step = 14 * s.k;
 			for (float i = -tall; i < wide; i += step) c.rt->DrawLine ({band.left + i, band.bottom}, {band.left + i + tall, band.top}, pale.p, std::max (1.f, 1.5f * s.k));
 			c.rt->PopAxisAlignedClip (); const float t = std::max (1.f, 1.5f * s.k); const auto edge = c.brush (colour::text);
 			for (const bool far_ : {false, true})
