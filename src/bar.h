@@ -10,7 +10,7 @@ class Outline // four thin lines around an area. Not in any picture or video
 public:
 	bool show (Box, float scale); void move (Box); void gone (); ~Outline () { gone (); }
 private:
-	struct Edge : Surface { bool show (Box); void paint (Canvas& c) override { const auto z = c.rt->GetSize (); c.fill (rect (0, 0, z.width, z.height), colour::red); } };
+	struct Edge : Surface { bool show (Box); void paint (Canvas& c) override { const auto z = c.rt->GetSize (); c.fill (rect (0, 0, z.width, z.height), colour::text); } };
 	std::vector<std::unique_ptr<Edge>> edges; int thick = 2; std::vector<Box> around (Box) const;
 };
 class Pen // draws right on the screen, so it's in the recording

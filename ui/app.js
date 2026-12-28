@@ -304,7 +304,7 @@ host?.addEventListener('message', (e) => {
 	else if (m.t === 'making') $('progress').querySelector('i').style.width = `${m.part * 100}%`;
 	else if (m.t === 'made') { busy = false; if (clip) options(); if (m.text) bar(m.text, false, 5000); }
 	else if (m.t === 'found') { found = Object.fromEntries(Object.entries(m.by).map(([w, ids]) => [w, new Set(ids)])); show(); }
-	else if (m.t === 'copied') { clearTimeout(copied); $('copy').textContent = 'COPIED'; copied = setTimeout(() => { $('copy').textContent = 'COPY'; }, 1500); }
+	else if (m.t === 'copied') { clearTimeout(copied); $('copy').textContent = 'Copied'; copied = setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500); }
 	else if (m.t === 'sorry') bar(m.text, false, 5000);
 });
 setInterval(() => { if (state.shots.some((s) => s.until)) show(); }, 30000);

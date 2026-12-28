@@ -81,21 +81,21 @@ bool Bar::message (UINT m, WPARAM w, LPARAM, LRESULT& r)
 void Bar::paint (Canvas& c)
 {
 	const Box z = size (); const float W = (float)z.w, H = (float)z.h; c.fill (rect (z), colour::bg); const bool on = recorder || pretend;
-	const auto put = [&] (D2D1_RECT_F q, const std::wstring& t, bool lit, bool red, std::function<void ()> go) { if (red) c.fill (q, over (q) ? 0xFF5046 : colour::red); else if (lit) c.fill (q, colour::text); else if (over (q)) c.fill (q, 0x2A2A28); c.text (t, q, 12 * s, red || lit ? colour::bg : colour::text, true, Side::middle); if (!red) c.fill (rect (q.right - 1, q.top, 1, q.bottom - q.top), colour::line); hit (q, std::move (go)); };
+	const auto put = [&] (D2D1_RECT_F q, const std::wstring& t, bool lit, bool red, std::function<void ()> go) { if (red) c.block (q, s, over (q)); else if (lit) c.picked (q, s); else if (over (q)) c.fill (q, colour::hover); c.text (t, red ? solid (q, s) : q, 12 * s, red ? colour::ink : lit ? colour::text : colour::muted, true, Side::middle); if (!red) c.fill (rect (q.right - 1, q.top, 1, q.bottom - q.top), colour::line); hit (q, std::move (go)); };
 	if (!on)
 	{
 		const float h = std::round (48 * s); float x = 0; const auto flip = [&] (const wchar_t* n, bool Recording::* f, float w) { put (rect (x, 0, w * s, h), n, set.*f, false, [this, f] { set.*f = !(set.*f); redraw (); }); x += w * s; };
 		flip (L"PC sound", &Recording::pc, 92); flip (L"Mic", &Recording::mic, 60); flip (L"Clicks", &Recording::clicks, 76); flip (L"Keys", &Recording::keys, 64); flip (L"Zoom", &Recording::zoom, 64); put (rect (x, 0, 76 * s, h), set.fps == 60 ? L"60 fps" : L"30 fps", false, false, [this] { set.fps = set.fps == 60 ? 30 : 60; redraw (); }); x += 76 * s; put (rect (x, 0, 46 * s, h), L"\u00D7", false, false, [this] { close (); }); x += 46 * s;
-		put (rect (x, 0, W - x, h), count ? std::to_wstring (count) : L"RECORD", false, true, [this] { press (); }); c.fill (rect (0, h, W, 1), colour::line);
+		put (rect (x, 0, W - x, h), count ? std::to_wstring (count) : L"Record", false, true, [this] { press (); }); c.fill (rect (0, h, W, 1), colour::line);
 		struct Tip { float a, b; const wchar_t* t; }; std::wstring tip = keys.empty () ? L"Counts down from 3. Drag this bar if it's in the way." : L"Counts down from 3. " + keys + L" starts and stops it."; if (my < h && mx >= 0) for (const Tip& t : {Tip {0, 92, L"What you hear"}, {92, 152, L"Your microphone, apart from the rest, so you can change it later"}, {152, 228, L"A ring where you click"}, {228, 292, L"Shows shortcuts you press, never what you type"}, {292, 356, L"Moves in where you click, only in the video"}, {356, 432, L"60 is smoother, 30 makes smaller files"}}) if (mx >= t.a * s && mx < t.b * s) tip = t.t;
 		c.text (tip, rect (14 * s, h, W - 28 * s, H - h), 12 * s, colour::muted);
 	}
 	else
 	{
-		const bool held = recorder && recorder->paused (); blink = (GetTickCount () / 600) % 2; const D2D1_ELLIPSE e {{22 * s, H / 2}, 6 * s, 6 * s}; c.rt->FillEllipse (&e, c.brush (held ? colour::muted : blink || pretend ? colour::red : 0x7A1712).p); c.text (clock (), rect (38 * s, 0, 70 * s, H), 15 * s, colour::text, true);
-		float x = 104 * s; for (int i = 0; i < 2; i++) if (i ? set.mic : set.pc) { const float v = pretend ? 0.6f : std::min (1.f, std::sqrt (level[i])), full = 26 * s, y = (H - full) / 2; const auto q = rect (x, y, 5 * s, full); c.fill (q, colour::line); c.fill (rect (x, y + full * (1 - v), 5 * s, full * v), i ? 0xFFD23F : 0x3FD07A); x += 9 * s; }
+		const bool held = recorder && recorder->paused (); blink = (GetTickCount () / 600) % 2; const D2D1_ELLIPSE e {{22 * s, H / 2}, 6 * s, 6 * s}; c.rt->FillEllipse (&e, c.brush (held ? colour::muted : blink || pretend ? colour::text : 0x5A5A58).p); c.text (clock (), rect (38 * s, 0, 70 * s, H), 15 * s, colour::text, true);
+		float x = 104 * s; for (int i = 0; i < 2; i++) if (i ? set.mic : set.pc) { const float v = pretend ? 0.6f : std::min (1.f, std::sqrt (level[i])), full = 26 * s, y = (H - full) / 2; const auto q = rect (x, y, 5 * s, full); c.fill (q, colour::line); c.fill (rect (x, y + full * (1 - v), 5 * s, full * v), i ? colour::muted : colour::text); x += 9 * s; }
 		x = 128 * s; c.fill (rect (x, 0, 1, H), colour::line); const float b = 82 * s; put (rect (x, 0, b, H), held ? L"Carry on" : L"Pause", held, false, [this] { if (recorder) recorder->pause (!recorder->paused ()); redraw (); }); x += b; put (rect (x, 0, b, H), L"Draw", pen.hwnd != nullptr, false, [this] { drawing (!pen.hwnd); }); x += b;
-		if (pen.hwnd) { put (rect (x, 0, b, H), L"Clear", false, false, [this] { pen.clear (); }); x += b; } put (rect (x, 0, W - x, H), L"STOP", false, true, [this] { stop (); });
+		if (pen.hwnd) { put (rect (x, 0, b, H), L"Clear", false, false, [this] { pen.clear (); }); x += b; } put (rect (x, 0, W - x, H), L"Stop", false, true, [this] { stop (); });
 	}
 	c.frame (rect (z), colour::strong);
 }

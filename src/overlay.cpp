@@ -430,8 +430,8 @@ bool Overlay::key (UINT v, bool ctrl, bool shift)
 
 bool Overlay::button (Canvas& c, D2D1_RECT_F r, const wchar_t* icon, bool on, bool live, std::function<void ()> go, std::wstring t)
 {
-	const bool here = over (r) && drag == Drag::none; if (on) c.fill (r, colour::text); else if (here && live) c.fill (r, 0x2A2A28);
-	c.icon (icon, r, 19 * s, on ? colour::bg : live ? colour::text : colour::strong);
+	const bool here = over (r) && drag == Drag::none; if (on) c.picked (r, s); else if (here && live) c.fill (r, colour::hover);
+	c.icon (icon, r, 19 * s, live || on ? colour::text : 0x6A6A66);
 	if (here) { tip = t; tipAt = r; }
 	hit (r, std::move (go), std::move (t));
 	return here;
@@ -446,16 +446,16 @@ void Overlay::magnifier (Canvas& c)
 	c.fill (rect (l - 1, t - 1, side + 2, side + foot + 2), colour::bg);
 	if (shown) { const auto to = rect (l, t, side, side); D2D1_RECT_F from = rect ((float)(x - n / 2), (float)(y - n / 2), (float)n, (float)n); const D2D1_RECT_F ok {std::max (0.f, from.left), std::max (0.f, from.top), std::min ((float)i.w, from.right), std::min ((float)i.h, from.bottom)}; const D2D1_RECT_F at {to.left + (ok.left - from.left) * z, to.top + (ok.top - from.top) * z, to.right - (from.right - ok.right) * z, to.bottom - (from.bottom - ok.bottom) * z}; c.rt->DrawBitmap (shown.p, &at, 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, &ok); }
 	for (int j = 1; j < n; j++) { c.fill (rect (l + (float)j * z, t, 1, side), 0, 0.22f); c.fill (rect (l, t + (float)j * z, side, 1), 0, 0.22f); }
-	c.frame (rect (l + (float)(n / 2) * z - s, t + (float)(n / 2) * z - s, z + 1 + 2 * s, z + 1 + 2 * s), colour::red, 2 * s);
+	c.frame (rect (l + (float)(n / 2) * z - s, t + (float)(n / 2) * z - s, z + 1 + 2 * s, z + 1 + 2 * s), colour::text, 2 * s); c.frame (rect (l + (float)(n / 2) * z - 2 * s, t + (float)(n / 2) * z - 2 * s, z + 1 + 4 * s, z + 1 + 4 * s), colour::ink, std::max (1.f, std::floor (s)));
 	c.frame (rect (l - 1, t - 1, side + 2, side + foot + 2), colour::strong); c.fill (rect (l, t + side, side, 1), colour::line);
 	const uint32_t p = i.at (x, y); const auto sw = rect (l + 8 * s, t + side + 9 * s, 14 * s, 14 * s); c.fill (sw, p & 0xFFFFFF); c.frame (sw, colour::strong);
 	const auto line = rect (l + 29 * s, t + side, side - 37 * s, foot); c.text (note.empty () ? purpose == For::colour ? colourText (p, look.format) : hexOf (p) : note, line, 12 * s, colour::text, true);
-	if (note.empty ()) c.text (dropping || purpose == For::colour ? L"Click" : L"C: copy", line, 12 * s, colour::muted, false, Side::right);
+	if (note.empty ()) c.text (dropping || purpose == For::colour ? L"Click" : L"C copy", line, 12 * s, colour::muted, false, Side::right);
 }
 void Overlay::paintPick (Canvas& c)
 {
 	const bool taking = purpose == For::colour; std::wstring name; const Box b = snap (&name); const auto r = rect (b); const float W = (float)view.w, H = (float)view.h;
-	if (!taking) { c.fill ({0, 0, W, r.top}, 0x060809, 0.58f); c.fill ({0, r.bottom, W, H}, 0x060809, 0.58f); c.fill ({0, r.top, r.left, r.bottom}, 0x060809, 0.58f); c.fill ({r.right, r.top, W, r.bottom}, 0x060809, 0.58f); c.frame (r, colour::red, 2 * s); }
+	if (!taking) { c.fill ({0, 0, W, r.top}, 0x060809, 0.58f); c.fill ({0, r.bottom, W, H}, 0x060809, 0.58f); c.fill ({0, r.top, r.left, r.bottom}, 0x060809, 0.58f); c.fill ({r.right, r.top, W, r.bottom}, 0x060809, 0.58f); c.frame (r, colour::text, 2 * s); }
 	const Box m = screenBox (); const float bar = 42 * s;
 	struct Mode { const wchar_t* name; std::function<void ()> go; const wchar_t* tip; bool on; };
 	std::vector<Mode> modes; const auto pick = [&] (const wchar_t* n, For f, const wchar_t* t) { modes.push_back ({n, [this, f] { want (purpose == f ? For::shot : f); whole = false; note.clear (); redraw (); }, t, purpose == f && !whole}); };
@@ -469,10 +469,10 @@ void Overlay::paintPick (Canvas& c)
 	{
 		c.fill (rect (mx, (float)m.y, 1, (float)m.h), 0xFFFFFF, 0.45f); c.fill (rect ((float)m.x, my, (float)m.w, 1), 0xFFFFFF, 0.45f);
 		const std::wstring t = drag == Drag::area ? L"" : name + L" \u00B7 " + sizeOf (b);
-		if (!t.empty ()) { const float tw = c.width (t, 12 * s, true) + 18 * s, th = 26 * s; const float ty = r.top - th < (float)m.y ? r.top + 2 * s : r.top - th; const auto q = rect (std::min (r.left, (float)m.right () - tw), ty, tw, th); c.fill (q, colour::red); c.text (t, q, 12 * s, colour::bg, true, Side::middle); }
+		if (!t.empty ()) { const float tw = c.width (t, 12 * s, true) + 18 * s, th = 26 * s; const float ty = r.top - th < (float)m.y ? r.top + 2 * s : r.top - th; const auto q = rect (std::min (r.left, (float)m.right () - tw), ty, tw, th); c.fill (q, colour::text); c.text (t, q, 12 * s, colour::ink, true, Side::middle); }
 	}
 	c.fill (all, colour::bg);
-	for (size_t i = 0; i < modes.size (); i++) { const auto q = rect (x, y, w[i], bar); if (modes[i].on) c.fill (q, colour::text); else if (over (q)) c.fill (q, 0x2A2A28); c.text (modes[i].name, q, 12 * s, modes[i].on ? colour::bg : colour::text, true, Side::middle); x += w[i]; c.fill (rect (x - 1, y, 1, bar), colour::line); hit (q, modes[i].go, modes[i].tip); }
+	for (size_t i = 0; i < modes.size (); i++) { const auto q = rect (x, y, w[i], bar); if (modes[i].on) c.picked (q, s); else if (over (q)) c.fill (q, colour::hover); c.text (modes[i].name, q, 12 * s, modes[i].on ? colour::text : colour::muted, true, Side::middle); x += w[i]; c.fill (rect (x - 1, y, 1, bar), colour::line); hit (q, modes[i].go, modes[i].tip); }
 	const auto rest = rect (x, y, all.right - x, bar); c.text (hint, rest, 12 * s, colour::muted, false, Side::middle); hit (rest, nullptr);
 	c.frame (all, colour::strong); if (taking) { colours (c, onBar); return; }
 	if (forShapes) { const auto q = rect (std::round (all.left + (all.right - all.left - sw) / 2), all.bottom + 8 * s, sw, sh); c.fill (q, colour::bg); hit (q, nullptr); shapes (c, q.left, q.top, sw / (float)(int)Cut::count, sh); c.frame (q, colour::strong); }
@@ -484,7 +484,7 @@ void Overlay::colours (Canvas& c, bool on) // taking colours: nothing is dimmed,
 	c.fill (all, colour::bg); hit (all, nullptr); float y = all.top;
 	c.text (L"Colours", rect (x, y, w, 40 * s), 13 * s, colour::text, true); c.text (several ? std::to_wstring (several) + L" taken, let go of Shift to finish" : L"Hold Shift to take several", rect (x, y, w - pad * 2, 40 * s), 12 * s, colour::muted, false, Side::right); y += 40 * s;
 	static const wchar_t* const names[] = {L"HEX", L"RGB", L"HSL"}; const float third = std::round ((w - pad * 2) / 3), b = std::round (30 * s);
-	for (int i = 0; i < 3; i++) { const auto q = rect (x + third * (float)i, y, i == 2 ? w - pad * 2 - third * 2 : third, b); if (look.format == i) c.fill (q, colour::text); else if (over (q)) c.fill (q, 0x2A2A28); c.frame (q, colour::line); c.text (names[i], q, 12 * s, look.format == i ? colour::bg : colour::text, true, Side::middle); hit (q, [this, i] { look.format = i; redraw (); }); }
+	for (int i = 0; i < 3; i++) { const auto q = rect (x + third * (float)i, y, i == 2 ? w - pad * 2 - third * 2 : third, b); if (look.format == i) c.picked (q, s); else if (over (q)) c.fill (q, colour::hover); c.frame (q, colour::line); c.text (names[i], q, 12 * s, look.format == i ? colour::text : colour::muted, true, Side::middle); hit (q, [this, i] { look.format = i; redraw (); }); }
 	y += b + 12 * s;
 	const auto row = [&] (const std::vector<uint32_t>& v, const wchar_t* name) { c.text (name, rect (x, y, w, 18 * s), 11 * s, colour::muted); y += 20 * s; const float wide_ = (w - pad * 2) / 12; for (size_t i = 0; i < v.size () && i < 12; i++) { const auto q = rect (std::round (x + wide_ * (float)i), y, std::round (wide_ - 2 * s), cell - 2 * s); c.fill (q, v[i]); c.frame (q, over (q) ? colour::white : colour::strong, over (q) ? 2 * s : 1); if (over (q)) { tip = colourText (v[i], look.format); tipAt = q; } hit (q, [this, k2 = v[i]] { takeColour (k2); }); } y += cell + 6 * s; };
 	if (look.taken.empty ()) { c.text (L"Click anywhere to take a colour.", rect (x, y + 14 * s, w - pad * 2, 22 * s), 12 * s, colour::muted, false, Side::middle); c.text (L"The last 12 stay here.", rect (x, y + 36 * s, w - pad * 2, 22 * s), 12 * s, colour::muted, false, Side::middle); }
@@ -516,16 +516,16 @@ void Overlay::paintEdit (Canvas& c)
 		const auto h = n->handles (); const float g = 4 * s / k;
 		if (n->t == Tool::sticker && h.size () == 2) { const Pt z = stickerSize (*n), q {n->a ().x + std::sin (n->turn) * z.y / 2, n->a ().y - std::cos (n->turn) * z.y / 2}; c.rt->DrawLine ({q.x, q.y}, {h[1].x, h[1].y}, c.brush (colour::white, 0.9f).p, 1.5f * s / k); }
 		if (n->t == Tool::cut) {} else if (h.empty () || typing >= 0) { const auto q = n->bounds (); c.frame ({q.left - g, q.top - g, q.right + g, q.bottom + g}, colour::white, 1 / k, 0.8f); }
-		else for (const Pt& p : h) { const D2D1_ELLIPSE e {{p.x, p.y}, 5.5f * s / k, 5.5f * s / k}; c.rt->FillEllipse (&e, c.brush (colour::white).p); c.rt->DrawEllipse (&e, c.brush (colour::red).p, 2 * s / k); }
+		else for (const Pt& p : h) { const D2D1_ELLIPSE e {{p.x, p.y}, 5.5f * s / k, 5.5f * s / k}; c.rt->FillEllipse (&e, c.brush (colour::white).p); c.rt->DrawEllipse (&e, c.brush (colour::text).p, 2 * s / k); }
 	}
 	c.rt->SetTransform (&one); if (words) paintWords (c);
 	const auto line = shot.cut != Cut::box ? cutPath (shot.cut, shot.path, r) : Com<ID2D1PathGeometry> (); if (line) if (const auto g = cutPath (shot.cut, shot.path, r, true)) c.rt->FillGeometry (g.p, c.brush (0x060809, still ? 0.86f : 0.58f).p);
-	c.rt->PopAxisAlignedClip (); if (line) c.rt->DrawGeometry (line.p, c.brush (colour::red).p, 1.5f * s, ends (true).p);
-	if (line) { const float d = 5 * s; for (float x = r.left; x < r.right; x += d * 2) for (const float y : {r.top - 1, r.bottom}) c.fill (rect (x, y, std::min (d, r.right - x), 1), colour::red, 0.7f); for (float y = r.top; y < r.bottom; y += d * 2) for (const float x : {r.left - 1, r.right}) c.fill (rect (x, y, 1, std::min (d, r.bottom - y)), colour::red, 0.7f); }
-	else c.frame ({r.left - 1, r.top - 1, r.right + 1, r.bottom + 1}, colour::red, std::max (1.f, std::floor (s)));
+	c.rt->PopAxisAlignedClip (); if (line) c.rt->DrawGeometry (line.p, c.brush (colour::text).p, 1.5f * s, ends (true).p);
+	if (line) { const float d = 5 * s; for (float x = r.left; x < r.right; x += d * 2) for (const float y : {r.top - 1, r.bottom}) c.fill (rect (x, y, std::min (d, r.right - x), 1), colour::text, 0.7f); for (float y = r.top; y < r.bottom; y += d * 2) for (const float x : {r.left - 1, r.right}) c.fill (rect (x, y, 1, std::min (d, r.bottom - y)), colour::text, 0.7f); }
+	else c.frame ({r.left - 1, r.top - 1, r.right + 1, r.bottom + 1}, colour::text, std::max (1.f, std::floor (s)));
 	const Box sb = screenBox (); const auto label = [&] (const std::wstring& t) { const float tw = std::round (c.width (t, 12 * s, true) + 18 * s), th = 26 * s; const auto q = rect (std::round (r.left), std::round (r.top - th - 6 * s < (float)sb.y ? std::max (r.top, (float)sb.y) + 10 * s : r.top - th - 6 * s), tw, th); c.fill (q, colour::bg); c.frame (q, colour::strong); c.text (t, q, 12 * s, colour::text, true, Side::middle); return q; };
 	if (quick || handing ()) { label (waiting ? L"Reading\u2026" : sizeOf (sel)); return; }
-	if (!still && !words) for (int h = -1; h <= 1; h++) for (int v = -1; v <= 1; v++) if (h || v) { const float g = std::round (11 * s), x = std::round (r.left + (r.right - r.left) * (float)(h + 1) / 2 - g / 2), y = std::round (r.top + (r.bottom - r.top) * (float)(v + 1) / 2 - g / 2); c.fill (rect (x, y, g, g), colour::white); c.frame (rect (x, y, g, g), colour::red, 2 * s); }
+	if (!still && !words) for (int h = -1; h <= 1; h++) for (int v = -1; v <= 1; v++) if (h || v) { const float g = std::round (11 * s), x = std::round (r.left + (r.right - r.left) * (float)(h + 1) / 2 - g / 2), y = std::round (r.top + (r.bottom - r.top) * (float)(v + 1) / 2 - g / 2); c.fill (rect (x, y, g, g), colour::white); c.frame (rect (x, y, g, g), colour::text, 2 * s); }
 	const auto q = label (sizeOf (finishedSize (sel, list)));
 	if (dropping) { magnifier (c); return; }
 	if (drag == Drag::none || drag == Drag::ink || drag == Drag::shape || drag == Drag::shade || drag == Drag::hue || drag == Drag::handle || drag == Drag::word || drag == Drag::size || drag == Drag::bar) { codeTag (c, q.right + 6 * s, q.top); if (words) wordBar (c); else { toolbar (c); popup (c); } }
@@ -557,7 +557,7 @@ void Overlay::toolbar (Canvas& c)
 	for (const int i : {1, 7, 11}) c.fill (rect (x + b * (float)i, y, 1, row), colour::line); // groups
 	for (const int i : {3, 6, 9}) c.fill (rect (x + b * (float)i, y + row + 1, 1, row), colour::line);
 	c.fill (rect (x, y + row, b * 13, 1), colour::line);
-	const auto go = rect (x + b * 13, y, w - b * 13, h); c.fill (go, over (go) ? 0xFF5046 : colour::red); c.text (L"COPY", go, 13 * s, colour::bg, true, Side::middle); hit (go, [this] { finish (Then::copy); }); if (over (go)) { tip = look.drop.always && !still ? L"Copy (Enter) \u00B7 On its backdrop" : L"Copy (Enter)"; tipAt = go; }
+	const auto go = rect (x + b * 13, y, w - b * 13, h); c.block (go, s, over (go)); c.text (L"Copy", solid (go, s), 13 * s, colour::ink, true, Side::middle); hit (go, [this] { finish (Then::copy); }); if (over (go)) { tip = look.drop.always && !still ? L"Copy (Enter) \u00B7 On its backdrop" : L"Copy (Enter)"; tipAt = go; }
 	c.frame (all, colour::strong); options (c, more);
 
 	// Colours stand beside the box: on its left, else its right, else just inside it. Clear of the tools either way.
@@ -583,7 +583,7 @@ void Overlay::toolbar (Canvas& c)
 	{
 	for (size_t i = 0; i < std::size (COLOURS); i++) swatch (cellAt (i), COLOURS[i].second, COLOURS[i].first);
 	oy += cell * (float)rows; rule ();
-	{ const auto q = cellAt (0); if (mixing) c.fill (q, colour::line); else if (over (q)) c.fill (q, 0x2A2A28); c.icon (L"M12 4v16M4 12h16", q, 17 * s, colour::text); if (over (q) && !mixing) say (L"Your own colour", q); hit (q, [this] { mix (!mixing); }); }
+	{ const auto q = cellAt (0); if (mixing) c.fill (q, colour::line); else if (over (q)) c.fill (q, colour::hover); c.icon (L"M12 4v16M4 12h16", q, 17 * s, colour::text); if (over (q) && !mixing) say (L"Your own colour", q); hit (q, [this] { mix (!mixing); }); }
 	for (size_t i = 0; i < look.own.size (); i++) swatch (cellAt (i + 1), look.own[i], hexOf (look.own[i]));
 	ownY = oy; oy += cell * (float)ownRows;
 	}
@@ -602,7 +602,7 @@ void Overlay::shapes (Canvas& c, float x, float y, float cell, float h) // to cu
 {
 	const Cut now = phase == Phase::edit ? shot.cut : look.cut; float at = x; for (int i = 0; i < (int)Cut::count; i++)
 	{
-		if (phase == Phase::edit && (Cut)i == Cut::free && shot.path.size () < 3) continue; const auto q = rect (at, y, cell, h); at += cell; const bool on = now == (Cut)i; if (on) c.fill (q, colour::text); else if (over (q)) c.fill (q, 0x2A2A28); c.icon (CUTS[i].second, q, 18 * s, on ? colour::bg : colour::text);
+		if (phase == Phase::edit && (Cut)i == Cut::free && shot.path.size () < 3) continue; const auto q = rect (at, y, cell, h); at += cell; const bool on = now == (Cut)i; if (on) c.picked (q, s); else if (over (q)) c.fill (q, colour::hover); c.icon (CUTS[i].second, q, 18 * s, on ? colour::text : colour::muted);
 		if (over (q)) { tip = std::wstring (CUTS[i].first) + ((Cut)i == Cut::free ? L" \u00B7 Draw around it" : phase == Phase::pick && i ? L" \u00B7 For a box you drag. A window stays as it is" : L""); tipAt = q; } hit (q, [this, i] { setCut ((Cut)i); });
 	}
 }
@@ -612,21 +612,21 @@ void Overlay::options (Canvas& c, D2D1_RECT_F r)
 	c.fill (r, colour::bg); hit (r, nullptr); c.frame (r, colour::strong); const float h = r.bottom - r.top, pad = 14 * s; float x = r.left + pad;
 	const auto rule = [&] { x += 10 * s; c.fill (rect (std::round (x), r.top + 1, 1, h - 2), colour::line); x += 10 * s; };
 	const auto word = [&] (const std::wstring& n, float size = 12) { const float w = c.width (n, size * s); c.text (n, rect (x, r.top, w + 4, h), size * s, colour::muted); x += w + 12 * s; };
-	const auto toggle = [&] (const std::wstring& n, bool on, const std::wstring& about, std::function<void ()> go, float least = 0) { const float w = std::max (least * s, std::round (c.width (n, 12 * s, true) + 20 * s)); const auto q = rect (std::round (x), r.top + 6 * s, w, h - 12 * s); if (on) c.fill (q, colour::text); else if (over (q)) c.fill (q, 0x2A2A28); c.frame (q, on ? colour::text : colour::line); c.text (n, q, 12 * s, on ? colour::bg : colour::text, true, Side::middle); if (over (q)) { tip = about; tipAt = q; } hit (q, std::move (go)); x += w + 6 * s; };
+	const auto toggle = [&] (const std::wstring& n, bool on, const std::wstring& about, std::function<void ()> go, float least = 0) { const float w = std::max (least * s, std::round (c.width (n, 12 * s, true) + 20 * s)); const auto q = rect (std::round (x), r.top + 6 * s, w, h - 12 * s); if (on) c.picked (q, s); else if (over (q)) c.fill (q, colour::hover); c.text (n, q, 12 * s, on ? colour::text : colour::muted, true, Side::middle); if (over (q)) { tip = about; tipAt = q; } hit (q, std::move (go)); x += w + 6 * s; };
 	if (forShape) { word (L"Shape"); const float cell = std::round (36 * s); shapes (c, std::round (x), r.top + 1, cell, h - 2); return; }
 	if (t.sized)
 	{
 		const auto& z = rangeOf (sizedAs (t.t)); const float v = sizeNow (); word (z.name); track = rect (x - 6 * s, r.top, 126 * s, h); const float a = track.left + 7 * s, w = track.right - track.left - 14 * s, y = std::round (r.top + h / 2), at = a + w * std::pow (std::clamp ((v - z.low) / (z.high - z.low), 0.f, 1.f), 1 / 1.6f);
-		c.fill (rect (a, y - 2 * s, w, 4 * s), colour::line); c.fill (rect (a, y - 2 * s, at - a, 4 * s), colour::red); c.fill (rect (at - 4 * s, y - 8 * s, 8 * s, 16 * s), colour::text); hits.push_back ({track, nullptr, {}, true});
+		c.fill (rect (a, y - 2 * s, w, 4 * s), colour::line); c.fill (rect (a, y - 2 * s, at - a, 4 * s), colour::text); c.fill (rect (at - 4 * s, y - 8 * s, 8 * s, 16 * s), colour::text); hits.push_back ({track, nullptr, {}, true});
 		x = track.right + 8 * s; const auto q = rect (std::round (x), r.top + 6 * s, std::round (58 * s), h - 12 * s); wchar_t n[24]; swprintf (n, 24, std::abs (v - std::round (v)) < 0.05f ? L"%.0f" : L"%.1f", (double)v); const std::wstring shown_ = typingSize ? sizeText : std::wstring (n) + (t.t == Tool::spot ? L"%" : L"");
-		c.fill (q, typingSize ? 0x2A2A28 : colour::panel); c.frame (q, typingSize ? colour::text : over (q) ? colour::strong : colour::line); c.text (shown_, q, 13 * s, colour::text, true, Side::middle); if (typingSize) c.fill (rect ((q.left + q.right + c.width (shown_, 13 * s, true)) / 2 + s, q.top + 6 * s, std::max (1.f, std::floor (s)), q.bottom - q.top - 12 * s), colour::text);
+		c.fill (q, typingSize ? colour::hover : colour::panel); c.frame (q, typingSize ? colour::text : over (q) ? colour::strong : colour::line); c.text (shown_, q, 13 * s, colour::text, true, Side::middle); if (typingSize) c.fill (rect ((q.left + q.right + c.width (shown_, 13 * s, true)) / 2 + s, q.top + 6 * s, std::max (1.f, std::floor (s)), q.bottom - q.top - 12 * s), colour::text);
 		if (over (q) && !typingSize) { wchar_t m[80]; swprintf (m, 80, L"Click and type it, %g to %g", (double)z.least, (double)z.most); tip = m; tipAt = q; } hit (q, [this] { if (typingSize) return; if (mixing) mix (false); pop = Pop::none; typingSize = true; sizeText.clear (); redraw (); }); x = q.right;
 	}
 	if (t.t == Tool::pen)
 	{
 		rule (); const Brush now = mine ? mine->brush : look.brush; const float cell = std::round (32 * s); for (int i = 0; i < (int)Brush::count; i++)
 		{
-			const auto q = rect (std::round (x), r.top + 1, cell, h - 2); x += cell; const bool on = now == (Brush)i; if (on) c.fill (q, colour::line); else if (over (q)) c.fill (q, 0x2A2A28);
+			const auto q = rect (std::round (x), r.top + 1, cell, h - 2); x += cell; const bool on = now == (Brush)i; if (on) c.fill (q, colour::line); else if (over (q)) c.fill (q, colour::hover);
 			Shape d; d.brush = (Brush)i; d.c = colour::text; d.k = s; d.size = i == (int)Brush::spray ? 7.f : i == (int)Brush::nib ? 7.f : i == (int)Brush::pencil || i == (int)Brush::brush ? 5.f : i == (int)Brush::glow ? 2.6f : 3.f; const float cx = (q.left + q.right) / 2, cy = (q.top + q.bottom) / 2; for (int n = 0; n <= 12; n++) { const float u = (float)n / 12; d.pts.push_back ({(u - 0.5f) * 20 * s, -std::sin (u * 6.283185f) * 5 * s}); }
 			D2D1_MATRIX_3X2_F was_; c.rt->GetTransform (&was_); D2D1_MATRIX_3X2_F to = was_; to._31 += cx * was_._11; to._32 += cy * was_._22; c.rt->SetTransform (&to); stroke (c, d); c.rt->SetTransform (&was_);
 			if (over (q)) { tip = std::wstring (BRUSHES[i].first) + (*BRUSHES[i].second ? L" \u00B7 " + std::wstring (BRUSHES[i].second) : L""); tipAt = q; } hit (q, [this, i] { look.brush = (Brush)i; shapeUp ([i] (Shape& n) { n.brush = (Brush)i; if (!followsSpeed (n.brush)) n.fast.clear (); }); redraw (); });
@@ -637,7 +637,7 @@ void Overlay::options (Canvas& c, D2D1_RECT_F r)
 	else if (t.t == Tool::text)
 	{
 		rule (); const std::wstring f = mine ? mine->font : look.font; const bool bold = mine ? mine->bold : look.bold, slant = mine ? mine->slant : look.slant; const float side = 34 * s; const auto q = rect (std::round (x), r.top + 6 * s, std::round (r.right - x - side * 2 - 28 * s), h - 12 * s); popFrom = q; const bool open = pop == Pop::fonts;
-		c.fill (q, open || over (q) ? 0x2A2A28 : colour::panel); c.frame (q, open ? colour::text : colour::line); { auto n = q; n.left += 10 * s; n.right -= 26 * s; const auto l = c.brush (colour::text); if (IDWriteTextFormat* g = Ui::get ().format (f, 13 * s, false, false)) { g->SetTextAlignment (DWRITE_TEXT_ALIGNMENT_LEADING); const std::wstring name = f.empty () ? L"Space Mono" : f; c.rt->DrawText (name.c_str (), (UINT32)name.size (), g, &n, l.p, D2D1_DRAW_TEXT_OPTIONS_CLIP); } } c.icon (L"M7 10l5 5 5-5", rect (q.right - 26 * s, q.top, 22 * s, q.bottom - q.top), 16 * s, colour::muted);
+		c.fill (q, open || over (q) ? colour::hover : colour::panel); c.frame (q, open ? colour::text : colour::line); { auto n = q; n.left += 10 * s; n.right -= 26 * s; const auto l = c.brush (colour::text); if (IDWriteTextFormat* g = Ui::get ().format (f, 13 * s, false, false)) { g->SetTextAlignment (DWRITE_TEXT_ALIGNMENT_LEADING); const std::wstring name = f.empty () ? L"Space Mono" : f; c.rt->DrawText (name.c_str (), (UINT32)name.size (), g, &n, l.p, D2D1_DRAW_TEXT_OPTIONS_CLIP); } } c.icon (L"M7 10l5 5 5-5", rect (q.right - 26 * s, q.top, 22 * s, q.bottom - q.top), 16 * s, colour::muted);
 		if (over (q) && !open) { tip = L"Font"; tipAt = q; } hit (q, [this] { popUp (Pop::fonts); }); x = q.right + 8 * s;
 		toggle (L"B", bold, L"Bold", [this, bold] { look.bold = !bold; shapeUp ([bold] (Shape& n) { n.bold = !bold; }); redraw (); }, 34); toggle (L"I", slant, L"Slanted", [this, slant] { look.slant = !slant; shapeUp ([slant] (Shape& n) { n.slant = !slant; }); redraw (); }, 34);
 	}
@@ -648,12 +648,12 @@ void Overlay::options (Canvas& c, D2D1_RECT_F r)
 	if (t.one)
 	{
 		if (t.sized) rule (); const bool alt = mine ? mine->alt : look.alts[t.alt]; static const wchar_t* const names[][2] = {{L"Round", L"Square"}, {L"Round", L"Square"}, {L"Straight edge", L"Torn edge"}};
-		for (int i = 0; i < 2; i++) { const auto q = rect (std::round (x), r.top + 1, std::round (38 * s), h - 2); x += 38 * s; const bool on = alt == (i == 1); if (on) c.fill (q, colour::text); else if (over (q)) c.fill (q, 0x2A2A28); c.icon (i ? t.other : t.one, q, 18 * s, on ? colour::bg : colour::text); if (over (q)) { tip = names[t.alt][i]; tipAt = q; } hit (q, [this, i, w2 = t.alt] { look.alts[w2] = i == 1; shapeUp ([i] (Shape& n) { n.alt = i == 1; }); redraw (); }); }
+		for (int i = 0; i < 2; i++) { const auto q = rect (std::round (x), r.top + 1, std::round (38 * s), h - 2); x += 38 * s; const bool on = alt == (i == 1); if (on) c.picked (q, s); else if (over (q)) c.fill (q, colour::hover); c.icon (i ? t.other : t.one, q, 18 * s, on ? colour::text : colour::muted); if (over (q)) { tip = names[t.alt][i]; tipAt = q; } hit (q, [this, i, w2 = t.alt] { look.alts[w2] = i == 1; shapeUp ([i] (Shape& n) { n.alt = i == 1; }); redraw (); }); }
 	}
 	if (t.t == Tool::zoom)
 	{
 		rule (); const float z = mine ? mine->zoom : look.zoom, cell = std::round (32 * s); wchar_t text[16]; swprintf (text, 16, z == std::floor (z) ? L"%.0f\u00D7" : L"%.1f\u00D7", (double)z);
-		for (int i = 0; i < 3; i++) { const auto q = rect (std::round (x), r.top + 1, i == 1 ? cell * 1.3f : cell, h - 2); x = q.right; if (i == 1) { c.text (text, q, 12 * s, colour::text, true, Side::middle); continue; } if (over (q)) { c.fill (q, 0x2A2A28); tip = i ? L"Closer" : L"Further"; tipAt = q; } c.icon (i ? L"M12 6v12M6 12h12" : L"M6 12h12", q, 14 * s, colour::text); hit (q, [this, i, z] { look.zoom = std::clamp (z + (i ? 0.5f : -0.5f), 1.5f, 8.f); shapeUp ([z2 = look.zoom] (Shape& n) { n.zoom = z2; }); redraw (); }); }
+		for (int i = 0; i < 3; i++) { const auto q = rect (std::round (x), r.top + 1, i == 1 ? cell * 1.3f : cell, h - 2); x = q.right; if (i == 1) { c.text (text, q, 12 * s, colour::text, true, Side::middle); continue; } if (over (q)) { c.fill (q, colour::hover); tip = i ? L"Closer" : L"Further"; tipAt = q; } c.icon (i ? L"M12 6v12M6 12h12" : L"M6 12h12", q, 14 * s, colour::text); hit (q, [this, i, z] { look.zoom = std::clamp (z + (i ? 0.5f : -0.5f), 1.5f, 8.f); shapeUp ([z2 = look.zoom] (Shape& n) { n.zoom = z2; }); redraw (); }); }
 	}
 }
 
@@ -686,8 +686,8 @@ void Overlay::popup (Canvas& c)
 		const Shape* n = chosen (); const std::wstring now = n && n->t == Tool::text ? n->font : look.font; if (f.empty ()) c.text (L"No font called that", rect (x + edge + 10 * s, at, inner, line), 12 * s, colour::muted);
 		for (int i = first; i < popRows && i < first + popShown; i++)
 		{
-			const auto o = rect (x + edge, at, inner, line); at += line; const std::wstring& name = f[(size_t)i]; const bool on = name == (now.empty () ? L"Space Mono" : now); if (on) c.fill (o, colour::text); else if (over (o)) c.fill (o, 0x2A2A28);
-			if (IDWriteTextFormat* g = Ui::get ().format (name, 15 * s, false, false)) { g->SetTextAlignment (DWRITE_TEXT_ALIGNMENT_LEADING); const D2D1_RECT_F to {o.left + 10 * s, o.top, o.right - 6 * s, o.bottom}; c.rt->DrawText (name.c_str (), (UINT32)name.size (), g, &to, c.brush (on ? colour::bg : colour::text).p, D2D1_DRAW_TEXT_OPTIONS_CLIP); }
+			const auto o = rect (x + edge, at, inner, line); at += line; const std::wstring& name = f[(size_t)i]; const bool on = name == (now.empty () ? L"Space Mono" : now); if (on) c.picked (o, s); else if (over (o)) c.fill (o, colour::hover);
+			if (IDWriteTextFormat* g = Ui::get ().format (name, 15 * s, false, false)) { g->SetTextAlignment (DWRITE_TEXT_ALIGNMENT_LEADING); const D2D1_RECT_F to {o.left + 10 * s, o.top, o.right - 6 * s, o.bottom}; c.rt->DrawText (name.c_str (), (UINT32)name.size (), g, &to, c.brush (on ? colour::text : colour::muted).p, D2D1_DRAW_TEXT_OPTIONS_CLIP); }
 			hit (o, [this, name] { look.font = name == L"Space Mono" ? L"" : name; if (Shape* z = chosen (); z && z->t == Tool::text) { if (typing < 0) remember (); chosen ()->font = look.font; } pop = Pop::none; redraw (); });
 		}
 	}
@@ -696,7 +696,7 @@ void Overlay::popup (Canvas& c)
 		const Row& row = rows[(size_t)i]; if (row.all.empty ()) { c.text (row.name, rect (x + edge + 8 * s, at + 8 * s, inner, line - 8 * s), 12 * s, colour::muted); at += line; continue; } const float cell = std::round (42 * s);
 		for (size_t n = 0; n < row.all.size (); n++)
 		{
-			const auto o = rect (x + edge + cell * (float)n, at, cell, line); const std::wstring& t = row.all[n]; if (over (o)) c.fill (o, 0x2A2A28); if (t == L"+") { c.frame ({o.left + 5 * s, o.top + 5 * s, o.right - 5 * s, o.bottom - 5 * s}, colour::strong); c.icon (L"M12 5v14M5 12h14", o, 18 * s, colour::text); if (over (o)) { tip = L"Add a picture of yours. A PNG can be see-through"; tipAt = o; } hit (o, [this] { const std::wstring g = browse (); if (g.empty ()) return; std::erase (look.stickers, g); look.stickers.insert (look.stickers.begin (), g); if (look.stickers.size () > 29) look.stickers.resize (29); look.sticker = L"@" + g; pop = Pop::none; redraw (); }); continue; }
+			const auto o = rect (x + edge + cell * (float)n, at, cell, line); const std::wstring& t = row.all[n]; if (over (o)) c.fill (o, colour::hover); if (t == L"+") { c.frame ({o.left + 5 * s, o.top + 5 * s, o.right - 5 * s, o.bottom - 5 * s}, colour::strong); c.icon (L"M12 5v14M5 12h14", o, 18 * s, colour::text); if (over (o)) { tip = L"Add a picture of yours. A PNG can be see-through"; tipAt = o; } hit (o, [this] { const std::wstring g = browse (); if (g.empty ()) return; std::erase (look.stickers, g); look.stickers.insert (look.stickers.begin (), g); if (look.stickers.size () > 29) look.stickers.resize (29); look.sticker = L"@" + g; pop = Pop::none; redraw (); }); continue; }
 			Shape d; d.t = Tool::sticker; d.text = t; d.c = look.c; d.k = s; d.size = 30; if (const float a = stickerSize (d).x; a > 36 * s) d.size *= 36 * s / a; d.pts = {{(o.left + o.right) / 2, (o.top + o.bottom) / 2}}; sticker (c, d); if (over (o) && t[0] == L'@') { tip = fs::path (t.substr (1)).stem ().wstring () + L" \u00B7 Right-click takes it off this list"; tipAt = o; }
 			hit (o, [this, t] { look.sticker = t; if (const Shape* z = chosen (); z && z->t == Tool::sticker && z->text != t) shapeUp ([&] (Shape& g) { g.text = t; }); pop = Pop::none; redraw (); });
 		}
@@ -732,7 +732,7 @@ void Overlay::panel (Canvas& c, float left, float right, float y, bool onLeft) /
 	float ly = shade.bottom + pad; const float in_ = w - pad * 2; const auto sw = rect (x + pad, ly, line, line), box = rect (sw.right - 1, ly, in_ - line + 1, line); c.fill (sw, look.c); c.frame (sw, colour::strong); c.frame (box, colour::strong);
 	c.text (L"#" + hex, {box.left + 10 * s, box.top, box.right, box.bottom}, 13 * s, colour::text, true); c.fill (rect (box.left + 11 * s + c.width (L"#" + hex, 13 * s, true), box.top + 8 * s, std::max (1.f, std::floor (s)), line - 16 * s), colour::text, 0.8f); c.text (L"type it", {box.left, box.top, box.right - 10 * s, box.bottom}, 12 * s, colour::muted, false, Side::right);
 	ly += line + 6 * s; const float half = std::round ((in_ - 6 * s) * 0.62f); const auto drop = rect (x + pad, ly, half, line), ok = rect (drop.right + 6 * s, ly, in_ - half - 6 * s, line);
-	c.fill (drop, over (drop) ? 0x2A2A28 : colour::bg); c.frame (drop, colour::strong); c.text (L"From the screen", drop, 12 * s, colour::text, true, Side::middle); hit (drop, [this] { dropping = true; redraw (); });
+	c.fill (drop, over (drop) ? colour::hover : colour::bg); c.frame (drop, colour::strong); c.text (L"From screen", drop, 12 * s, colour::text, true, Side::middle); hit (drop, [this] { dropping = true; redraw (); });
 	c.fill (ok, colour::text); c.text (L"Done", ok, 12 * s, colour::bg, true, Side::middle); hit (ok, [this] { mix (false); }); c.frame (all, colour::strong);
 }
 void Overlay::paint (Canvas& c)

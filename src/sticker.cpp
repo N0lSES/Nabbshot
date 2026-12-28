@@ -28,11 +28,11 @@ void sticker (Canvas& c, const Shape& s)
 	if (s.text.size () > 1 && s.text[0] == L'@')
 	{
 		const Image& p = pictureOf (s.text.substr (1)); if (p) { Com<ID2D1Bitmap> b; D2D1_BITMAP_PROPERTIES q {}; q.pixelFormat = {DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED}; q.dpiX = q.dpiY = 96; if (SUCCEEDED (c.rt->CreateBitmap ({(UINT32)p.w, (UINT32)p.h}, p.px.data (), (UINT32)p.w * 4, &q, b.put ()))) c.rt->DrawBitmap (b.p, &full, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, nullptr); }
-		else { c.frame (full, colour::red, 2 * u); c.icon (L"M5 5l14 14M19 5L5 19", full, z.y * 0.6f, colour::red); } // (it's been moved or deleted)
+		else { c.frame (full, colour::text, 2 * u); c.icon (L"M5 5l14 14M19 5L5 19", full, z.y * 0.6f, colour::text); } // (it's been moved or deleted)
 	}
 	else if (!s.text.empty () && s.text[0] == L'*')
 	{
-		const int bright = (int)((s.c >> 16) & 255) * 3 + (int)((s.c >> 8) & 255) * 6 + (int)(s.c & 255); const uint32_t on = bright > 1250 ? colour::bg : colour::white; const auto ink = c.brush (s.c), top = c.brush (on), rim = c.brush (colour::white), dark = c.brush (0, 0.28f); const std::wstring n = s.text.substr (1);
+		const int bright = (int)((s.c >> 16) & 255) * 3 + (int)((s.c >> 8) & 255) * 6 + (int)(s.c & 255); const uint32_t on = bright > 1250 ? colour::ink : colour::white; const auto ink = c.brush (s.c), top = c.brush (on), rim = c.brush (colour::white), dark = c.brush (0, 0.28f); const std::wstring n = s.text.substr (1);
 		static auto* const e = new Com<ID2D1StrokeStyle>; if (!*e) { D2D1_STROKE_STYLE_PROPERTIES p {}; p.startCap = p.endCap = p.dashCap = D2D1_CAP_STYLE_ROUND; p.lineJoin = D2D1_LINE_JOIN_ROUND; p.miterLimit = 10; Ui::get ().d2d->CreateStrokeStyle (&p, nullptr, 0, e->put ()); }
 		const auto body = [&] (std::vector<Pt> v) { for (auto& p : v) { p.x *= u; p.y *= u; } if (const auto g = path (v, true)) { D2D1_MATRIX_3X2_F low = m; low._31 += 0.7f * u * was._11; low._32 += 0.9f * u * was._11; c.rt->SetTransform (&low); c.rt->DrawGeometry (g.p, dark.p, 2.6f * u, e->p); c.rt->FillGeometry (g.p, dark.p); c.rt->SetTransform (&m); c.rt->DrawGeometry (g.p, rim.p, 2.4f * u, e->p); c.rt->FillGeometry (g.p, ink.p); } };
 		const auto line = [&] (const std::vector<std::vector<Pt>>& all, ID2D1Brush* b, float w) { for (auto v : all) { for (auto& p : v) { p.x *= u; p.y *= u; } if (const auto g = path (v, false)) c.rt->DrawGeometry (g.p, b, w * u, e->p); } };
@@ -51,7 +51,7 @@ void sticker (Canvas& c, const Shape& s)
 		else if (n == L"new") { auto v = round_ (11, 36, 0.86f); for (auto& p : v) p.x *= 1.58f; body (v); say (L"NEW", 6.4f, on); }
 		else if (n == L"wow") { std::vector<Pt> v; for (int i = 0; i < 56; i++) { const float t = 1.95f + 6.283185f * (float)i / 56 * 0.93f; v.push_back ({17.2f * std::cos (t), -1.6f + 8.6f * std::sin (t)}); } v.push_back ({-9.6f, 11}); body (v); say (L"WOW", 5.8f, on); }
 		else if (n == L"fix") { body ({{-10, -7.4f}, {17, -7.4f}, {17, 7.4f}, {-10, 7.4f}, {-17, 0}}); const D2D1_ELLIPSE e {{-10.4f * u, 0}, 1.7f * u, 1.7f * u}; c.rt->FillEllipse (&e, top.p); c.text (L"FIX", {full.left + 12.4f * u, full.top, full.right + z.x, full.bottom}, 7 * u, on, true, Side::left, true); }
-		else if (n == L"done") { for (const float i : {0.f, 2.f}) { auto v = box (17.4f - i, 8.6f - i); v.push_back (v[0]); line ({v}, ink.p, i > 0 ? 0.6f : 1.5f); } say (L"DONE", 6.2f, s.c); }
+		else if (n == L"done") { for (const float i : {0.f, 2.f}) { auto v = box (17.4f - i, 8.6f - i); v.push_back (v[0]); line ({v}, ink.p, i > 0 ? 0.6f : 1.5f); } say (L"Done", 6.2f, s.c); }
 	}
 	else // an emoji, as Windows draws it
 	{

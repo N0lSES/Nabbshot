@@ -40,7 +40,7 @@ protected:
 	bool message (UINT, WPARAM, LPARAM, LRESULT&) override;
 	void closed () override { for (auto& e : edges) if (e->hwnd) DestroyWindow (e->hwnd); if (out.closed) out.closed (); }
 private:
-	struct Edge : Surface { bool show (Box); void paint (Canvas& c) override { const auto z = c.rt->GetSize (); c.fill (rect (0, 0, z.width, z.height), colour::red); } };
+	struct Edge : Surface { bool show (Box); void paint (Canvas& c) override { const auto z = c.rt->GetSize (); c.fill (rect (0, 0, z.width, z.height), colour::text); } };
 	Box area; Out out; Joiner joined; std::vector<std::unique_ptr<Edge>> edges; Joiner::Got was = Joiner::Got::same; Com<ID2D1Bitmap> shown; Image small_; int drawn = 0; DWORD drawnAt = 0; POINT grip {}; bool dragged = false;
 	bool self = false; int still_ = 0, tries = 0; POINT put {}; bool ended = false; // self: it scrolls by itself
 	void push (); void setSelf (bool);

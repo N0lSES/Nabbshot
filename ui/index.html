@@ -4,14 +4,15 @@
 <meta charset="utf-8">
 <title>Nabbshot</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="look.css">
 </head>
 <body>
 <main id="shots">
 	<header>
-		<h1>NABBSHOT</h1>
+		<h1>Nabbshot</h1>
 		<input id="find" type="search" aria-label="Search your shots" placeholder="Search by app, name or the words in it…" spellcheck="false">
 		<button data-go="settings">Settings</button>
-		<button id="new" class="red">NEW SHOT</button>
+		<button id="new" class="red">New shot</button>
 	</header>
 	<div class="split">
 		<nav id="places" aria-label="Collections"><div id="placelist"></div><form id="newplace"><input id="placename" placeholder="New collection…" aria-label="New collection" maxlength="60" spellcheck="false"></form></nav>
@@ -26,7 +27,7 @@
 			<div class="view"><img id="big" alt=""></div>
 			<h2 id="name"></h2>
 			<dl id="facts"></dl>
-			<button id="copy" class="red tall">COPY</button>
+			<button id="copy" class="red tall">Copy</button>
 			<button id="keep" data-do="keep" class="tall" hidden>Save it for good</button>
 			<div class="acts">
 				<button data-do="edit">Edit</button>
@@ -42,7 +43,7 @@
 			</div>
 			<div id="several" hidden>
 				<h2 id="count"></h2>
-				<div id="two" class="acts"><button id="compare" class="red tall wide">COMPARE</button><button id="both" class="wide">Copy both, side by side</button></div>
+				<div id="two" class="acts"><button id="compare" class="red tall wide">Compare</button><button id="both" class="wide">Copy both, side by side</button></div>
 				<button id="binall">Recycle bin</button>
 			</div>
 			<div id="into"><h3>Collections</h3><div id="tags"></div></div>
@@ -51,7 +52,7 @@
 </main>
 <main id="versus" hidden>
 	<header>
-		<h1>COMPARE</h1>
+		<h1>Compare</h1>
 		<div id="ways" class="pick"></div>
 		<span class="space"></span>
 		<button id="both2">Copy both</button>
@@ -62,7 +63,7 @@
 </main>
 <main id="clip" hidden>
 	<header>
-		<h1>RECORDING</h1>
+		<h1>Recording</h1>
 		<span id="cliptitle" class="quiet"></span>
 		<span class="space"></span>
 		<button id="cliptrim">Trim in Nabbit</button>
@@ -73,7 +74,7 @@
 			<div id="screen"><video id="film" playsinline></video><img id="gif" alt="" hidden></div>
 			<div class="row middle" id="playing"><button id="play">Play</button><b id="now"></b><span id="kept" class="quiet"></span></div>
 			<div id="strip"><canvas id="frames"></canvas><i id="offa"></i><i id="offb"></i><div id="kepts"></div><i id="needle"></i><button class="grab" id="ga" aria-label="Start"></button><button class="grab" id="gb" aria-label="End"></button></div>
-			<p id="keyhelp" class="quiet">Drag the red ends to trim. Space plays, the arrows go a frame at a time, and I and O set the start and the end here.</p>
+			<p id="keyhelp" class="quiet">Drag the ends to trim. Space plays, the arrows go a frame at a time, and I and O set the start and the end here.</p>
 		</section>
 		<aside id="making2">
 			<h3>Save as</h3><div id="as" class="pick wide2"></div>
@@ -88,7 +89,7 @@
 			<label class="check"><input id="set" type="checkbox"> Put it on your backdrop</label>
 			<span class="space"></span>
 			<div id="progress" hidden><div><i></i></div><button id="unmake">Stop</button></div>
-			<button id="clipcopy" class="red tall">COPY</button>
+			<button id="clipcopy" class="red tall">Copy</button>
 			<div id="cliprow" class="acts"><button id="clipsave">Save</button><button id="clipfriend">Send to a friend</button></div>
 			<p id="draft" class="quiet"></p>
 		</aside>
@@ -96,7 +97,7 @@
 </main>
 <main id="buttons" hidden>
 	<header>
-		<h1>YOUR BUTTONS</h1>
+		<h1>Your buttons</h1>
 		<span class="space"></span>
 		<button data-go="settings">Back to settings</button>
 	</header>
@@ -107,7 +108,7 @@
 </main>
 <main id="settings" hidden>
 	<header>
-		<h1>SETTINGS</h1>
+		<h1>Settings</h1>
 		<span class="space"></span>
 		<button data-go="shots">Back to your shots</button>
 	</header>
@@ -141,5 +142,6 @@
 </main>
 <div id="bar" role="status" hidden><span></span><button id="undo">Undo</button></div>
 <script src="app.js"></script>
+<script src="look.js"></script>
 </body>
 </html>
